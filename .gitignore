@@ -1,0 +1,18 @@
+# R
+.Rproj.user/
+.Rhistory
+.RData
+
+# Mémoire : gardé en local, hors dépôt
+docs/
+
+# Identifiants et données nationales lourdes
+*.env
+fichiers/meteoData/
+
+# Sorties recalculées par les scripts (seuls les extraits SAFRAN par site restent suivis)
+fichiers/01_phenologie/
+fichiers/02_bioclimat/*
+!fichiers/02_bioclimat/SIM2_*.csv
+fichiers/03_determinants/
+*.zip
