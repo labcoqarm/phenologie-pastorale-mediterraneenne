@@ -239,7 +239,7 @@ periodes : {
     // Calculée une fois au format AAAA-MM-JJ avec l'horloge du navigateur
   var EXPORT_DATE = (function() {
     var d = new Date();
-    var p = function(n) { return (n < 10 ? '0' : '') + n; };  // Ajoute un zéro devant les nombres < 10
+    var p = function(n) { return (n < 10 ? '0' : '') + n; }; // Ajoute un zéro devant les nombres < 10
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   })();
 
@@ -357,7 +357,6 @@ var modis = (function() {
 
   // Chargement des collections
   ns.mcd43a4 = ee.ImageCollection('MODIS/061/MCD43A4').filterDate(periode.start, periode.end).select(['Nadir_Reflectance_Band1','Nadir_Reflectance_Band2', 'BRDF_Albedo_Band_Mandatory_Quality_Band1', 'BRDF_Albedo_Band_Mandatory_Quality_Band2']);
-          // charge la collection                      // restriction de la collection à une plage de date et sélectionne les bandes utiles
   ns.mcd12q2 = ee.ImageCollection('MODIS/061/MCD12Q2').filterDate(CONFIG.periodes.mcd12.start, CONFIG.periodes.mcd12.end);
 
   // Filtrage qualité BRDF de MCD43A4 :
@@ -369,7 +368,7 @@ var modis = (function() {
 
     var validBoth = qa1.lte(CONFIG.seuils.brdf_qa_max).and(qa2.lte(CONFIG.seuils.brdf_qa_max)); // qualité acceptable sur les deux bandes
 
-    var qaMax = qa1.max(qa2);  // la moins bonne des deux bandes est retenue
+    var qaMax = qa1.max(qa2); // la moins bonne des deux bandes est retenue
     var qaWeight = ee.Image(1).where(qaMax.eq(1), 0.5).updateMask(validBoth).rename('qa_weight');
                   // poids de 1, ramené à 0.5 si la qualité est dégradée, et garde seulement les pixels validés
 
@@ -403,7 +402,7 @@ var era5land = (function() {
   // Convertit une image journalière : les 6 bandes brutes deviennent 6 variables exploitables
   ns.convertER5 = function(img) {
     var date = img.date();
-    var doy  = date.getRelative('day', 'year').add(1); // jour de l'année (1 à 365)
+    var doy = date.getRelative('day', 'year').add(1); // jour de l'année (1 à 365)
 
     // ERA5 donne les températures en Kelvin -> passage en °C
     var tmean = img.select('temperature_2m').subtract(273.15).rename('Tmean_C');
@@ -422,8 +421,8 @@ var era5land = (function() {
       // Rapport des pressions de vapeur à la rosée et à l'air (formule de Magnus)
       // Le rapport élimine la constante 6.1094, et restent 17.625 et 243,04
       // Bornée entre 0 et 100
-    var rh = ee.Image(100).multiply(  // rh := ee.Image(100).multiply(
-      tdC.multiply(17.625).divide(tdC.add(243.04)).exp().divide(tmean.multiply(17.625).divide(tmean.add(243.04)).exp())  // operation arithmetique bande a bande
+    var rh = ee.Image(100).multiply(
+      tdC.multiply(17.625).divide(tdC.add(243.04)).exp().divide(tmean.multiply(17.625).divide(tmean.add(243.04)).exp()) // humidité relative par la formule de Magnus
     ).min(100).max(0).rename('RH_pct');
 
     // Rassemble les 6 variables en une image
@@ -459,7 +458,7 @@ var viirs = (function() {
     var qa1 = image.select('BRDF_Albedo_Band_Mandatory_Quality_I1');
     var qa2 = image.select('BRDF_Albedo_Band_Mandatory_Quality_I2');
 
-    var validBoth = qa1.lte(CONFIG.seuils.brdf_qa_max).and(qa2.lte(CONFIG.seuils.brdf_qa_max));  // combine les conditions (ET/OU logique)
+    var validBoth = qa1.lte(CONFIG.seuils.brdf_qa_max).and(qa2.lte(CONFIG.seuils.brdf_qa_max)); // les deux bandes doivent passer le seuil de qualité
 
     var qaMax = qa1.max(qa2); // La moins bonne des deux bandes
     var qaWeight = ee.Image(1).where(qaMax.eq(1), 0.5).updateMask(validBoth).rename('qa_weight');
@@ -479,7 +478,7 @@ var extractors = (function() {
   var ns = {};
   var MAX_PIXELS = CONFIG.max_pixels;
   var TILE_SCALE = CONFIG.tile_scale;
-  var FILL_VAL   = CONFIG.fill_val;
+  var FILL_VAL = CONFIG.fill_val;
 
 // ERA5-Land (maille ~9 km, lue au centroïde) :
     // Lecture de la valeur au centroïde (Reducer.first) ; une feature par jour
@@ -648,7 +647,7 @@ var rasters = (function() {
 // ===== 10. CSV ERA5-Land =====
   // Série climatique journalière par site, exportée en CSV
 function runCsvEra5() {
-  var sites  = cfg.loadSites();
+  var sites = cfg.loadSites();
   var FOLDER = CONFIG.dossiers.csv_era5;
   print('CSV ERA5-Land');
 
@@ -699,7 +698,7 @@ function runCsvEra5() {
 // ===== 11. CSV MCD43A4 =====
   // Série EVI2 composite 8 jours (46 périodes/an), exportée en CSV
 function runCsvMcd43a4() {
-  var sites  = cfg.loadSites();
+  var sites = cfg.loadSites();
   var FOLDER = CONFIG.dossiers.csv_mcd43a4;
   print('CSV MCD43A4');
   var ind = cfg.INDICES.mcd43a4;
@@ -725,10 +724,10 @@ function runCsvMcd43a4() {
   // Dates en jours-depuis-1970, qui seront converties sur R
   // Fill 32767 masque avant la médiane
 function runCsvMcd12q2() {
-  var sites  = cfg.loadSites();
+  var sites = cfg.loadSites();
   var FOLDER = CONFIG.dossiers.csv_mcd12q2;
   print('CSV MCD12Q2');
-  var BASES = ['Greenup','MidGreenup','Maturity','Peak','Senescence','MidGreendown','Dormancy','EVI_Amplitude','EVI_Area','QA_Overall'];  // BASES := ['Greenup','MidGreenup','Maturity','Peak','Sen
+  var BASES = ['Greenup','MidGreenup','Maturity','Peak','Senescence','MidGreendown','Dormancy','EVI_Amplitude','EVI_Area','QA_Overall'];
   var med = ee.Reducer.median().unweighted();
   var annees = ee.List(CONFIG.annees_mcd12);
   sites.forEach(function(site) {
@@ -796,7 +795,7 @@ function runCsvVnp43ia4() {
 
 // ===== 14. CSV VNP22Q2 (relais VIIRS de MCD12Q2, dès 2013) =====
 function runCsvVnp22q2() {
-  var sites  = cfg.loadSites();
+  var sites = cfg.loadSites();
   var FOLDER = CONFIG.dossiers.csv_vnp22q2;
   print('CSV VNP22Q2');
   var BASES = ['Onset_Greenness_Increase','Date_Mid_Greenup_Phase','Onset_Greenness_Maximum','Onset_Greenness_Decrease','Date_Mid_Senescence_Phase','Onset_Greenness_Minimum','EVI2_Growing_Season_Area','Greenness_Agreement_Growing_Season','PGQ_Growing_Season'];
@@ -972,7 +971,7 @@ function runRastersMcd12q2() {
 
       // Les années non-publiées sont sautées
       if (ic.size().getInfo() === 0) {
-        print('[MCD12Q2] Année ' + year + ' vide pour ' + sid + ' — skip');
+        print('[MCD12Q2] Année ' + year + ' vide pour ' + sid + ', ignorée');
         return;
       }
 
@@ -1017,7 +1016,7 @@ function runRastersMcd12q2() {
     // Onset_Greenness_Minimum : entree en dormance
     // + EVI2 aux transitions, aire de saison, et qualité (Greenness_Agreement, PGQ).
 function runRastersVnp22q2() {
-  var sites  = cfg.loadSites();
+  var sites = cfg.loadSites();
   var FOLDER = CONFIG.dossiers.rasters_vnp22q2;
 
   print('Runner rasters_vnp22q2');
@@ -1057,7 +1056,7 @@ function runRastersVnp22q2() {
       var ic = viirs.vnp22q2.filterBounds(region).filterDate(yearStart, yearEnd);
 
       if (ic.size().getInfo() === 0) {
-        print('[VNP22Q2] Année ' + year + ' vide pour ' + sid + ' — skip');
+        print('[VNP22Q2] Année ' + year + ' vide pour ' + sid + ', ignorée');
         return;
       }
 
@@ -1088,7 +1087,7 @@ function runRastersVnp22q2() {
       });
     });
 
-    print('[VNP22Q2] ' + annees.length + ' rasters + 1 CSV stats pour ' + sid);  // log dans la console GEE
+    print('[VNP22Q2] ' + annees.length + ' rasters + 1 CSV stats pour ' + sid);
   });
 }
 
