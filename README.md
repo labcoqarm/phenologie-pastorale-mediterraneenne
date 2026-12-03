@@ -4,6 +4,8 @@ Chaîne de traitement de mon stage de Master 2 Géomatique (2026) au CEFE-CNRS, 
 
 ![Chaîne de traitement](figures/chaine_traitement.png)
 
+Le schéma est décrit dans `figures/chaine_traitement.dot` et se régénère avec Graphviz : `dot -Tpng -Gdpi=200 figures/chaine_traitement.dot -o figures/chaine_traitement.png`.
+
 ## Les quatre scripts
 
 | Script | Langage | Rôle |

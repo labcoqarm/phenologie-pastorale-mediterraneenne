@@ -1030,8 +1030,10 @@ if (length(resultats) >= 2L) {
     dir.create(DIR_FIG, showWarnings = FALSE)
     STYLE_FIG <- "marges"
     unlink(list.files(DIR_FIG, pattern = "\\.png$", full.names = TRUE))
-    COL_SITE <- c(LAFAGE = "#FF6B00", MERLE = "#00B945") # à adapter : couleur par site
-    LAB_SITE <- c(LAFAGE = "La Fage", MERLE = "Merle") # à adapter : libellés (doublon de LIB_SITE l. 204)
+    COL_SITE <- c(LAFAGE = "#0072B2", MERLE = "#D55E00") # mêmes couleurs que les figures de 02_bioclimat.R
+    LAB_SITE <- c(LAFAGE = "La Fage", MERLE = "Le Merle")
+    # Titres qui donnent le résultat, pour les figures reprises dans le README (clé : phénométrique|variable climatique)
+    TITRES_RESULTAT <- c("SOS1|T_M3_mean" = "Le printemps démarre plus tôt quand mars est plus chaud") # à adapter : libellés (doublon de LIB_SITE l. 204)
     pp_glob <- cor_pp(ensemble_z)
     # p ajustees BH par site (pheno x climat ET pheno x pheno) -> etoiles par site dans le sous-titre
     PSITE <- lapply(resultats, function(R) {
@@ -1079,24 +1081,24 @@ if (length(resultats) >= 2L) {
           if (nrow(z) >= 6L) suppressWarnings(stats::cor(z$x, z$y, method = "spearman", use = "complete.obs"))
           else NA_real_ }, numeric(1))
         st_site <- vapply(names(rho_site), function(sx) etoi_site(sx, xcol, ycol), character(1))
-        fmt_rho <- function(r, st) trimws(sprintf("rho = %.2f %s", r, st))
+        fmt_rho <- function(r, st) trimws(sprintf("rho = %s %s", formatC(r, format = "f", digits = 2, decimal.mark = ","), st))
         welch_pertinent <- any(nzchar(st_site)) # Welch seulement si >= 1 site significatif
         pw <- if (welch_pertinent) pente_diff(ycol, xcol)
         else NA_real_
         lig_welch <- if (!welch_pertinent) ""
         else if (is.na(pw)) "Différence de pente (Welch) : indisponible."
-        else trimws(sprintf("Différence de pente (Welch) : p = %.3f %s", pw, etoi(pw)))
+        else trimws(sprintf("différence de pente entre sites (Welch) : p = %s %s", formatC(pw, format = "f", digits = 3, decimal.mark = ","), etoi(pw)))
         SUB_BR <- if (HAS_GGTEXT) "<br>"
         else "\n"
         sub_lignes <- c(
-          sprintf("Tendance commune (centré-réduite par site) : %s.", fmt_rho(rho_g, eg)),
-          sprintf("%s seul : %s.", LAB_SITE[["LAFAGE"]], fmt_rho(rho_site[["LAFAGE"]], st_site[["LAFAGE"]])),
-          sprintf("%s seul : %s.", LAB_SITE[["MERLE"]], fmt_rho(rho_site[["MERLE"]], st_site[["MERLE"]])),
+          sprintf("Deux sites réunis, centrés-réduits par site : %s ; %s seule : %s ; %s seul : %s", fmt_rho(rho_g, eg), LAB_SITE[["LAFAGE"]], fmt_rho(rho_site[["LAFAGE"]], st_site[["LAFAGE"]]), LAB_SITE[["MERLE"]], fmt_rho(rho_site[["MERLE"]], st_site[["MERLE"]])),
           lig_welch)
         sub_lignes <- sub_lignes[nzchar(sub_lignes)] # retiré la ligne Welch si non pertinente
         sub_txt <- paste(sub_lignes, collapse = SUB_BR) # chaque rho + le Welch sur sa propre ligne
         dyc <- desc_correle(ycol); dxc <- desc_correle(xcol)
-        cap <- paste(paste(strwrap(sprintf("%s : %s", dyc[["court"]], dyc[["long"]]), width = 135), collapse = "\n"), paste(strwrap(sprintf("%s : %s", dxc[["court"]], dxc[["long"]]), width = 135), collapse = "\n"), sep = "\n")
+        cap <- paste(paste(strwrap(dyc[["long"]], width = 135), collapse = "\n"), paste(strwrap(dxc[["long"]], width = 135), collapse = "\n"), "Corrélations de Spearman, p ajustées par Benjamini-Hochberg : * p < 0,05 ; ** p < 0,01 ; *** p < 0,001.", sep = "\n")
+        cle_titre <- paste(ycol, xcol, sep = "|")
+        titre_fig <- if (cle_titre %in% names(TITRES_RESULTAT)) TITRES_RESULTAT[[cle_titre]] else sprintf("%s selon %s", ylab, xlab)
         fit_c <- stats::lm(y ~ x + site, data = d)
         sites_sig <- names(st_site)[!is.na(st_site) & nzchar(st_site)] # sites a corrélation significative
         d_sig <- d[d$site %in% sites_sig, , drop = FALSE]
@@ -1110,24 +1112,24 @@ if (length(resultats) >= 2L) {
           couche_site +
           ggplot2::scale_color_manual(values = COL_SITE, labels = LAB_SITE) +
           ggplot2::coord_cartesian(xlim = lims_x, ylim = lims_y) +
-          ggplot2::labs(title = paste(strwrap(sprintf(
-            "%s selon %s",
-            ylab, xlab),
-            width = 70),
-            collapse = "\n"),
+          ggplot2::labs(title = paste(strwrap(titre_fig, width = 80), collapse = "\n"),
             subtitle = sub_txt,
             x = xlab,
             y = ylab,
             color = NULL,
             caption = cap) +
-          ggplot2::theme_bw(base_size = 11, base_family = FONT_FIG) +
+          ggplot2::theme_minimal(base_size = 11, base_family = FONT_FIG) +
           ggplot2::theme(
-            legend.position = "bottom",
+            plot.title.position = "plot",
+            plot.caption.position = "plot",
+            legend.position = "top",
+            legend.justification = "left",
             panel.grid.minor = ggplot2::element_blank(),
             panel.grid.major = ggplot2::element_line(color = "grey90", linewidth = 0.3),
-            plot.title = ggplot2::element_text(face = "bold"),
-            plot.subtitle = elem_sous_titre(8, "grey30"),
-            plot.caption = ggplot2::element_text(size = 7, color = "grey30", hjust = 0))
+            plot.title = ggplot2::element_text(face = "bold", size = 13),
+            plot.subtitle = elem_sous_titre(9, "grey35"),
+            plot.caption = ggplot2::element_text(size = 7.5, color = "grey45", hjust = 0),
+            plot.background = ggplot2::element_rect(fill = "white", colour = NA))
         suppressWarnings(ggplot2::ggsave(fichier, g, width = 8, height = 6.0, dpi = 300, bg = "white"))
         return(invisible())
       }
@@ -1527,7 +1529,7 @@ if (length(resultats) >= 2L) {
     dir.create(DIR_RETRO, recursive = TRUE, showWarnings = FALSE)
     COL_CLIM <- "#0072B2"
     COL_TEND <- "grey40"
-    COL_SITE_RETRO <- c(LAFAGE = "#FF6B00", MERLE = "#00B945")
+    COL_SITE_RETRO <- c(LAFAGE = "#0072B2", MERLE = "#D55E00")
     etoile_t <- function(p)
       if (!is.finite(p)) ""
     else if (p < 0.001) "***"

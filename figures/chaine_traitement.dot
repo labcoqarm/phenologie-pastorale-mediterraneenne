@@ -1,0 +1,29 @@
+// Chaîne de traitement, rendue avec Graphviz : dot -Tpng -Gdpi=200 chaine_traitement.dot -o chaine_traitement.png
+digraph chaine {
+  graph [rankdir=LR, fontname="Arial", nodesep=0.35, ranksep=0.45, bgcolor="white", pad=0.25]
+  node [shape=box, style="rounded,filled", fillcolor="white", color="#9a9a9a", penwidth=0.8, fontname="Arial", fontsize=10, margin="0.14,0.08"]
+  edge [color="#8a8a8a", arrowsize=0.6, penwidth=0.8, fontname="Arial"]
+
+  subgraph cluster_donnees {
+    label="Données"; labeljust="l"; fontname="Arial Bold"; fontsize=11; fontcolor="#444444"; color="#dddddd"; style="rounded"
+    modis [label=<MODIS MCD43A4 et MCD12Q2<br/><font point-size="8.5" color="#666666">VIIRS VNP43IA4 et VNP22Q2</font>>]
+    safran [label=<SAFRAN<br/><font point-size="8.5" color="#666666">Météo-France, maille de 8 km</font>>]
+    era5 [label=<ERA5-Land<br/><font point-size="8.5" color="#666666">comparaison avec SAFRAN</font>>]
+  }
+
+  gee [label=<<b>00_GEE.js</b><br/>EVI2 par fenêtre de 8 jours<br/><font point-size="8.5" color="#666666">qualityMosaic, médiane sur l'emprise</font>>, fillcolor="#f2f2f2"]
+
+  pheno [label=<<b>01_phenologie.R</b><br/>lissage par spline, 25 ans<br/><font point-size="8.5" color="#666666">SOS, POS, EOS, LOS, PB, CB<br/>des cycles de printemps et d'automne</font>>, fillcolor="#e8f1e4"]
+  bioclim [label=<<b>02_bioclimat.R</b><br/>climat par fenêtres<br/><font point-size="8.5" color="#666666">température, pluie, ETP, aridité<br/>tendances de Theil-Sen</font>>, fillcolor="#e6eef5"]
+  determ [label=<<b>03_determinants.R</b><br/>phénologie et climat<br/><font point-size="8.5" color="#666666">Spearman sur 25 fenêtres<br/>correction de Benjamini-Hochberg</font>>, fillcolor="#f5ece2"]
+
+  modis -> gee
+  era5 -> gee
+  gee -> pheno
+  gee -> bioclim [style=dashed, label=<<font point-size="8" color="#777777">ERA5-Land</font>>]
+  safran -> bioclim
+  pheno -> determ
+  bioclim -> determ
+
+  { rank=same; pheno; bioclim }
+}

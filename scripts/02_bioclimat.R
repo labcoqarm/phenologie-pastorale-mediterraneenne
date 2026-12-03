@@ -701,7 +701,7 @@ seasonal_trend <- function(df) {
 ann_txt <- function(lab, tr, unit) {
   if (!is.finite(tr$slope))
     return(sprintf("%s : Theil-Sen n.d. (n=%d)", lab, tr$n))
-  sprintf("%s : Theil-Sen %+.3f %s | tau=%+.2f | p=%.3f", lab, tr$slope, unit, tr$tau, tr$p)
+  sprintf("%s : Theil-Sen %+.3f %s, tau = %+.2f, p = %.3f", lab, tr$slope, unit, tr$tau, tr$p)
 }
 VARS <- list(
   list(
@@ -809,7 +809,7 @@ for (SITE_G in SITES_ID) {
           ggplot2::scale_color_manual(values = cols_map, labels = labs_map, breaks = names(labs_map)) +
           ggplot2::scale_x_continuous(breaks = brks_x) +
           ggplot2::labs(
-            title = sprintf("%s (%s) \u2014 %s", v$titre, lab_src(src_v), ECHELLES[[scale]]$court),
+            title = sprintf("%s (%s), %s", v$titre, lab_src(src_v), ECHELLES[[scale]]$court),
             subtitle = ECHELLES[[scale]]$sub, x = "Année", y = v$ylab, color = NULL,
             caption = "Tendance inter-annuelle, période par période : Theil-Sen + Mann-Kendall (droite tiretée)") +
           ggplot2::theme_bw(base_size = 11, base_family = FONT) +
@@ -896,7 +896,7 @@ for (SITE_G in SITES_ID) {
         g <- g +
           ggplot2::scale_x_continuous(breaks = brks_x) +
           ggplot2::labs(
-            title = sprintf("Indice d'aridité (%s) \u2014 %s", lab_src(src_ar), ECHELLES[[scale]]$court),
+            title = sprintf("Indice d'aridité (%s), %s", lab_src(src_ar), ECHELLES[[scale]]$court),
             subtitle = ECHELLES[[scale]]$sub,
             x = "Année",
             y = "AI") +
@@ -981,7 +981,7 @@ for (SITE_G in SITES_ID) {
   ANNEES_2S <- c(ANNEE_DEBUT, ANNEE_FIN) # à adapter : fenêtre des figures 2 sites (ex. c(2001L, 2024L) pour écarter une année tronquée)
   PAL_SITES <- c(C_BLUE, C_VERM, C_GREY, C_SKY) # à adapter : couleur par site, dans l'ordre de SITES_CONFIG
   COL_SITES <- setNames(rep(PAL_SITES, length.out = length(SITES_ID)), SITES_ID)
-  LAB_SITES <- c(LAFAGE = "FAGE", MERLE = "MERLE") # à adapter : nom affiché en légende (site_id -> étiquette)
+  LAB_SITES <- c(LAFAGE = "La Fage", MERLE = "Le Merle") # à adapter : nom affiché en légende (site_id -> étiquette)
   lab_site_2s <- function(s) if (s %in% names(LAB_SITES)) unname(LAB_SITES[[s]]) else s
   DIR_OUT_2S <- file.path(DIR_OUT_G, "comparaison_sites")
   dir.create(DIR_OUT_2S, showWarnings = FALSE, recursive = TRUE)
@@ -1035,15 +1035,32 @@ for (SITE_G in SITES_ID) {
   }
   
   VARS_2S <- list(
-    list(key = "temperature", titre = "Température moyenne annuelle", ylab = "Température (°C)", unit = "°C/an"),
-    list(key = "aridite", titre = "Indice d'aridité annuel", ylab = "AI = P / PET", unit = "/an"),
-    list(key = "precip_cumul", titre = "Cumul annuel de précipitations", ylab = "Cumul de précipitations (mm)", unit = "mm/an")
+    list(key = "temperature", titre = "Température moyenne annuelle", ylab = "Température (°C)", unit = "°C/an", unite_dec = "°C", chiffres = 1),
+    list(key = "aridite", titre = "Indice d'aridité annuel", ylab = "AI = P / PET", unit = "/an", unite_dec = "", chiffres = 2),
+    list(key = "precip_cumul", titre = "Cumul annuel de précipitations", ylab = "Cumul de précipitations (mm)", unit = "mm/an", unite_dec = "mm", chiffres = 0)
   )
   
+  # Tendance d'un site en une phrase courte, par décennie, virgule décimale
+  A_SITES <- c(LAFAGE = "à la Fage", MERLE = "au Merle")
+  phrase_tendance <- function(sid, tr, v) {
+    lieu <- if (sid %in% names(A_SITES)) A_SITES[[sid]] else paste("à", sid)
+    if (!is.finite(tr$slope)) return(sprintf("tendance non calculable %s", lieu))
+    pente <- format(round(10 * tr$slope, v$chiffres), nsmall = v$chiffres, decimal.mark = ",")
+    if (tr$slope > 0) pente <- paste0("+", pente)
+    signif <- if (tr$p < 0.05) "" else " (non significatif)"
+    gsub("  ", " ", sprintf("%s %s par décennie %s%s", pente, v$unite_dec, lieu, signif))
+  }
+  # Détail des tests en légende, virgule décimale
+  detail_test <- function(lab, tr, unit) {
+    if (!is.finite(tr$slope)) return(sprintf("%s : test non calculable", lab))
+    p_txt <- if (tr$p < 0.001) "p < 0,001" else paste("p =", format(round(tr$p, 3), nsmall = 3, decimal.mark = ","))
+    sprintf("%s : pente de Theil-Sen %s %s, tau de Kendall %s, %s", lab, format(round(tr$slope, 3), nsmall = 3, decimal.mark = ","), unit, format(round(tr$tau, 2), nsmall = 2, decimal.mark = ","), p_txt)
+  }
   for (v in VARS_2S) {
     long <- list()
     segs <- list()
     anns <- character(0)
+    phrases <- character(0)
     cols_map <- character(0)
     labs_map <- character(0)
     for (sid in names(daily_2s)) {
@@ -1056,6 +1073,8 @@ for (SITE_G in SITES_ID) {
       tr <- seasonal_trend(a)
       if (!is.null(tr$seg)) segs[[sid]] <- dplyr::mutate(tr$seg, site = sid)
       anns <- c(anns, ann_txt(lab_site_2s(sid), tr, v$unit))
+      phrases <- c(phrases, phrase_tendance(sid, tr, v))
+      anns[length(anns)] <- detail_test(lab_site_2s(sid), tr, v$unit)
     }
     if (length(long) == 0) {
       message(sprintf("  [skip] 2 sites : %s (données absentes)", v$key))
@@ -1065,46 +1084,39 @@ for (SITE_G in SITES_ID) {
     sdf <- if (length(segs)) dplyr::bind_rows(segs)
     else NULL
     
+    # Nom du site au bout de chaque courbe plutôt qu'une légende, tendances dans le titre
+    fin <- df |> dplyr::group_by(site) |> dplyr::slice_max(dec, n = 1, with_ties = FALSE) |> dplyr::ungroup()
     g <- ggplot2::ggplot(df, ggplot2::aes(dec, value, color = site)) +
-      ggplot2::geom_line(linewidth = 0.5) +
-      ggplot2::geom_point(size = 1.4) +
-      ggplot2::scale_color_manual(values = cols_map, labels = labs_map, breaks = names(labs_map)) +
-      ggplot2::scale_x_continuous(breaks = brks_x) +
+      ggplot2::geom_line(linewidth = 0.6) +
+      ggplot2::geom_point(size = 1.3) +
+      ggplot2::geom_text(data = fin, ggplot2::aes(label = labs_map[site]), hjust = -0.15, size = 3.6, family = FONT, fontface = "bold") +
+      ggplot2::scale_color_manual(values = cols_map, guide = "none") +
+      ggplot2::scale_x_continuous(breaks = brks_x, expand = ggplot2::expansion(mult = c(0.02, 0.12))) +
       ggplot2::labs(
-        title = sprintf("%s (%s) \u2014 %s", v$titre, SRC_LAB[["SAFRAN"]], paste(unname(labs_map), collapse = " / ")),
-        subtitle = ECHELLES[["annuel"]]$sub,
-        x = "Année",
+        title = sprintf("%s : %s", v$titre, paste(phrases, collapse = ", ")),
+        subtitle = sprintf("SAFRAN, %d-%d ; pointillés : pente de Theil-Sen, significativité testée par Mann-Kendall (p < 0,05)", min(floor(df$dec)), max(floor(df$dec))),
+        x = NULL,
         y = v$ylab,
-        color = NULL,
-        caption = "Tendance inter-annuelle, site par site : Theil-Sen + Mann-Kendall (droite tiretée)") +
-      ggplot2::theme_bw(base_size = 11, base_family = FONT) +
+        caption = paste(anns, collapse = "\n")) +
+      ggplot2::theme_minimal(base_size = 11, base_family = FONT) +
       ggplot2::theme(
-        legend.position = "bottom",
+        plot.title.position = "plot",
+        plot.caption.position = "plot",
         panel.grid.minor = ggplot2::element_blank(),
         panel.grid.major = ggplot2::element_line(color = "grey90", linewidth = 0.3),
-        plot.title = ggplot2::element_text(face = "bold"))
+        plot.title = ggplot2::element_text(face = "bold", size = 12.5),
+        plot.subtitle = ggplot2::element_text(color = "grey35", size = 9.5, margin = ggplot2::margin(b = 10)),
+        plot.caption = ggplot2::element_text(color = "grey45", size = 8, hjust = 0),
+        plot.background = ggplot2::element_rect(fill = "white", colour = NA),
+        plot.margin = ggplot2::margin(10, 20, 8, 10))
     
     if (!is.null(sdf) && nrow(sdf))
       g <- g + ggplot2::geom_segment(
         data = sdf,
         ggplot2::aes(x = x1, xend = x2, y = y1, yend = y2, color = site),
         linetype = "dashed",
-        linewidth = 0.7,
+        linewidth = 0.6,
         inherit.aes = FALSE)
-    
-    nm <- names(labs_map)
-    for (k in seq_along(anns))
-      g <- g +
-      ggplot2::annotate(
-        "text",
-        x = -Inf,
-        y = Inf,
-        hjust = -0.02,
-        vjust = 1.4 + 1.5 * (k - 1),
-        size = 2.9,
-        family = FONT,
-        color = unname(cols_map[nm[k]]),
-        label = anns[k])
     
     f_out <- file.path(DIR_OUT_2S, sprintf("bioclim_2sites_%s_annuel.png", v$key))
     ggplot2::ggsave(f_out, g, width = W_IN, height = H_IN, dpi = DPI)

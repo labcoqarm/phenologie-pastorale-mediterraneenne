@@ -667,7 +667,7 @@ figure_saisons_geom <- function(
   else "sans"
   # Libellés (région, altitude) pour le titre
   # à adapter : libellé, région et altitude par site
-  lib_site <- c(LAFAGE = "FAGE", MERLE = "MERLE")
+  lib_site <- c(LAFAGE = "La Fage", MERLE = "Le Merle")
   reg_site <- c(LAFAGE = "Larzac", MERLE = "Crau")
   alt_site <- c(LAFAGE = 790, MERLE = 25)
   site_lab <- if (!is.na(lib_site[site])) unname(lib_site[site])
@@ -801,7 +801,7 @@ figure_saisons_geom <- function(
     sprintf("EOS1 : %s, %s", d_lab(m$date_EOS1), jour(m$EOS1)),
     sprintf("LOS1 : %s jours", f0(m$LOS1)),
     sprintf("PB1 : %s EVI2", f3(m$PB1)),
-    sprintf("CB1 : %s EVI2\u00b7jour", f3(m$CB1)))
+    sprintf("CB1 : %s EVI2 \u00d7 jour", f3(m$CB1)))
   if (isTRUE(m$pic2)) lignes <- c(
     lignes,
     sprintf("SOS2 : %s, %s", d_lab(m$date_SOS2), jour(m$SOS2)),
@@ -809,9 +809,9 @@ figure_saisons_geom <- function(
     sprintf("VI_POS2 : %s", f3(m$VI_POS2)),
     sprintf("PB2 : %s EVI2", f3(m$PB2)),
     sprintf("DLOS2 : %s jours", f0(m$DLOS2)),
-    sprintf("CB2 : %s EVI2\u00b7jour", f3(m$CB2)))
+    sprintf("CB2 : %s EVI2 \u00d7 jour", f3(m$CB2)))
   else lignes <- c(lignes, "cycle 2 : non détecté")
-  lignes <- c(lignes, sprintf("CBan : %s EVI2\u00b7jour", f3(m$CBan)), sprintf("cumule_annuel : %s EVI2", f3(m$cumule_annuel)))
+  lignes <- c(lignes, sprintf("CBan : %s EVI2 \u00d7 jour", f3(m$CBan)), sprintf("cumule_annuel : %s EVI2", f3(m$cumule_annuel)))
   nL <- length(lignes); half <- ceiling(nL / 2) # réparti en deux colonnes de longueur égale
   colA <- paste(lignes[seq_len(half)], collapse = "\n")
   colB <- paste(lignes[(half + 1):nL], collapse = "\n")
@@ -845,7 +845,7 @@ figure_saisons_geom <- function(
     ggplot2::scale_x_continuous(limits = c(0, 1)) +
     ggplot2::scale_y_continuous(limits = c(0, 1)) +
     ggplot2::coord_cartesian(clip = "off") +
-    ggplot2::labs(title = "(f) Métriques de l\'année  (EVI2\u00b7jour = aire sous la courbe)") +
+    ggplot2::labs(title = "(f) Métriques de l\'année  (EVI2 \u00d7 jour = aire sous la courbe)") +
     ggplot2::theme_void(base_size = 10) +
     ggplot2::theme(
       text = ggplot2::element_text(family = FONT),
@@ -855,7 +855,7 @@ figure_saisons_geom <- function(
   fig <- pa / pb / pc / pd / pe / pf +
     patchwork::plot_layout(heights = c(1, 1, 1, 1, 1.1, 1.2)) +
     patchwork::plot_annotation(
-      title = sprintf("Saisons de végétation sur %s \u2014 %s, %d", indice, loc_lab, annee_focus),
+      title = sprintf("Saisons de végétation sur %s, %s, %d", indice, loc_lab, annee_focus),
       theme = ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 11, family = FONT)))
   dir_fig <- file.path(DIR_SORTIE, "figures")
   dir.create(dir_fig, showWarnings = FALSE, recursive = TRUE)
@@ -895,11 +895,11 @@ figure_etapes_geom <- function(
   }
   if (is.null(serie)) return(invisible(NULL))
   FONT <- if (requireNamespace("systemfonts", quietly = TRUE) && "Arial" %in% systemfonts::system_fonts()$family) "Arial" else "sans"
-  lib_site <- c(LAFAGE = "FAGE", MERLE = "MERLE")
+  lib_site <- c(LAFAGE = "La Fage", MERLE = "Le Merle")
   alt_site <- c(LAFAGE = 790, MERLE = 25)
   site_lab <- if (!is.na(lib_site[site])) unname(lib_site[site]) else gsub("_", " ", site)
   loc_lab <- if (!is.na(alt_site[site])) sprintf("%s (%d m)", site_lab, as.integer(alt_site[site])) else site_lab
-  f3 <- function(x) if (is.finite(x)) sprintf("%.3f", x) else "-"
+  f3 <- function(x) if (is.finite(x)) formatC(x, format = "f", digits = 3, decimal.mark = ",") else "-"
   f0 <- function(x) if (is.finite(x)) sprintf("%.0f", x) else "-"
   C_BASE <- "#009E73"
   C_SOS <- "#0072B2"
@@ -986,7 +986,7 @@ figure_etapes_geom <- function(
     fig <- patchwork::wrap_plots(obj) +
       patchwork::plot_annotation(
       title =
-        sprintf("%s   \u2014   %s, %d", titre, loc_lab, an_focus),
+        sprintf("%s, %s, %d", titre, loc_lab, an_focus),
       subtitle = formule,
       theme = ggplot2::theme(
         plot.title = ggplot2::element_text(face = "bold", size = 12.5, family = FONT),
@@ -1020,7 +1020,7 @@ figure_etapes_geom <- function(
       family = FONT,
       label = sprintf("base = %s", f3(m$base))) +
     cadre(P) + ggplot2::labs(title = "(a) Points QA-pondérés, courbe lissée et base hivernale", y = indice) + th()
-  saver(p1, 1L, "Étape 1 - Données, lissage et base hivernale", paste0("z(t) = EVI2 lissé par spline cubique pénalisée, pondérée par la qualité (", if (is.null(SPLINE_DF_PAR_AN)) "GCV" else format(SPLINE_DF_PAR_AN), " df/an, années fondues)\n", "base = moyenne de z sur la fenêtre hivernale (janvier", if (length(mb) >= 2L) " + février" else " seul", "), en EVI2"))
+  saver(p1, 1L, "Étape 1 : Données, lissage et base hivernale", paste0("z(t) = EVI2 lissé par spline cubique pénalisée, pondérée par la qualité (", if (is.null(SPLINE_DF_PAR_AN)) "GCV" else format(SPLINE_DF_PAR_AN), " df/an, années fondues)\n", "base = moyenne de z sur la fenêtre hivernale (janvier", if (length(mb) >= 2L) " + février" else " seul", "), en EVI2"))
 
   # Etape 2 : POS1 et règle du pic précoce
   amp_seg <- function(p, x, y0, y1, col) p +
@@ -1091,7 +1091,7 @@ figure_etapes_geom <- function(
         y = indice) + th()
     p2 <- p2a / p2b
   } else p2 <- p2a
-  saver(p2, 2L, "Étape 2 - Pic du cycle 1 et règle du pic précoce", paste0("POS1 (pic du cycle 1) = argmax de z de mi-mars à fin août (DOY 74 à 243)\n", "PB1 (amplitude de printemps) = VI_POS1 - base, en EVI2\n", "pic précoce retenu si proéminence >= 0,15 x amplitude de la fenêtre ET hauteur >= 0,50 x (z_max - plancher)"), h = if (!is.null(Bp)) 8.2 else 4.7)
+  saver(p2, 2L, "Étape 2 : Pic du cycle 1 et règle du pic précoce", paste0("POS1 (pic du cycle 1) = argmax de z de mi-mars à fin août (DOY 74 à 243)\n", "PB1 (amplitude de printemps) = VI_POS1 - base, en EVI2\n", "pic précoce retenu si proéminence >= 0,15 x amplitude de la fenêtre ET hauteur >= 0,50 x (z_max - plancher)"), h = if (!is.null(Bp)) 8.2 else 4.7)
 
   # Etape 3 : SOS1 au seuil 15% et triangle de printemps
   p3 <- ggplot2::ggplot() +
@@ -1121,7 +1121,7 @@ figure_etapes_geom <- function(
     label = sprintf("seuil = base + 0,15 x PB1 = %s", f3(m$seuil_SOS1))) +
     cadre(P) +
     ggplot2::labs(title = "(a) SOS1 au franchissement du seuil 15 %, aire de printemps", y = indice) + th()
-  saver(p3, 3L, "Étape 3 - Départ du cycle 1 et intégrale de printemps", paste0("seuil_SOS1 = base + 0,15 x PB1\n", "SOS1 (début de saison) = dernier franchissement montant de z >= seuil avant POS1 (interpolé)\n", "intégrale de printemps = (POS1 - SOS1) x PB1 / 2 = ", f3(m$CB1), " EVI2\u00b7jour"))
+  saver(p3, 3L, "Étape 3 : Départ du cycle 1 et intégrale de printemps", paste0("seuil_SOS1 = base + 0,15 x PB1\n", "SOS1 (début de saison) = dernier franchissement montant de z >= seuil avant POS1 (interpolé)\n", "intégrale de printemps = (POS1 - SOS1) x PB1 / 2 = ", f3(m$CB1), " EVI2 \u00d7 jour"))
 
   # Etape 4 : EOS1 et LOS1, courbe (a) et sa dérivée (b)
   w0 <- m$date_POS1
@@ -1176,7 +1176,7 @@ figure_etapes_geom <- function(
   p4b <- p4b +
     cadre(P) +
     ggplot2::labs(title = "(b) Dérivée discrète d(t) = z(t+1) - z(t) : 1er minimum local dans la fenêtre", y = "d(z)") + th()
-  saver(p4a / p4b, 4L, "Étape 4 - Fin du cycle 1 et longueur de saison", paste0("d(t) = z(t+1) - z(t)  (dérivée discrète)\n", "EOS1 (fin de saison) = 1er minimum local de d dans [POS1 ; POS1 + 60 j], soit le 1er décrochage\n", "LOS1 (longueur du cycle 1) = EOS1 - SOS1 = ", f0(m$LOS1), " jours"), h = 8.2)
+  saver(p4a / p4b, 4L, "Étape 4 : Fin du cycle 1 et longueur de saison", paste0("d(t) = z(t+1) - z(t)  (dérivée discrète)\n", "EOS1 (fin de saison) = 1er minimum local de d dans [POS1 ; POS1 + 60 j], soit le 1er décrochage\n", "LOS1 (longueur du cycle 1) = EOS1 - SOS1 = ", f0(m$LOS1), " jours"), h = 8.2)
 
   # Etape 5 : cycle 2, cas détecté et cas rejeté
   p5a <- ggplot2::ggplot() +
@@ -1247,7 +1247,7 @@ figure_etapes_geom <- function(
       ggplot2::labs(title = sprintf("(b) %d : pas de 2e pic",an_sansc2), y = indice) + th()
     p5 <- p5a / p5b
   } else p5 <- p5a
-  saver(p5, 5L, "Étape 5 - Cycle 2 d'automne, durée et intégrale", paste0("POS2 (pic d'automne) = maximum local le plus proéminent après EOS1, à partir de mi-juillet (DOY 196) ; creux = min de z avant POS2\n", "seuil_SOS2 = réf + 0,15 x (VI_POS2 - réf), avec réf = creux ou base hivernale (le plus haut)\n", "PB2 (amplitude d'automne) = VI_POS2 - base, 2e cycle retenu si VI_POS2 > base\n", "durée du cycle 2 = POS2 - SOS2 (jours) ; intégrale d'automne = PB2 x durée / 2 (EVI2\u00b7jour)"), h = if (!is.null(Cn)) 8.2 else 4.7)
+  saver(p5, 5L, "Étape 5 : Cycle 2 d'automne, durée et intégrale", paste0("POS2 (pic d'automne) = maximum local le plus proéminent après EOS1, à partir de mi-juillet (DOY 196) ; creux = min de z avant POS2\n", "seuil_SOS2 = réf + 0,15 x (VI_POS2 - réf), avec réf = creux ou base hivernale (le plus haut)\n", "PB2 (amplitude d'automne) = VI_POS2 - base, 2e cycle retenu si VI_POS2 > base\n", "durée du cycle 2 = POS2 - SOS2 (jours) ; intégrale d'automne = PB2 x durée / 2 (EVI2 \u00d7 jour)"), h = if (!is.null(Cn)) 8.2 else 4.7)
 
   # Etape 6 : récapitulatif, courbe annotée (a), tableau des valeurs (b)
   p6 <- ggplot2::ggplot() +
@@ -1275,15 +1275,17 @@ figure_etapes_geom <- function(
     sprintf("EOS1 = jour %s", f0(m$EOS1)),
     sprintf("LOS1 = %s jours", f0(m$LOS1)),
     sprintf("PB1 = %s EVI2", f3(m$PB1)),
-    sprintf("CB1 = %s EVI2\u00b7jour", f3(m$CB1)),
+    sprintf("CB1 = %s EVI2 \u00d7 jour", f3(m$CB1)),
     sprintf("SOS2 = %s", if (isTRUE(m$pic2)) paste("jour", f0(m$SOS2)) else "-"),
     sprintf("POS2 = %s", if (isTRUE(m$pic2)) paste("jour", f0(m$POS2)) else "-"),
     sprintf("PB2 = %s EVI2", if (isTRUE(m$pic2)) f3(m$PB2) else "-"),
     sprintf("DLOS2 = %s jours", if (isTRUE(m$pic2)) f0(m$DLOS2) else "-"),
-    sprintf("CB2 = %s EVI2\u00b7jour", if (isTRUE(m$pic2)) f3(m$CB2) else "-"),
-    sprintf("CBan = %s EVI2\u00b7jour", f3(m$CBan)),
+    sprintf("CB2 = %s EVI2 \u00d7 jour", if (isTRUE(m$pic2)) f3(m$CB2) else "-"),
+    sprintf("CBan = %s EVI2 \u00d7 jour", f3(m$CBan)),
     sprintf("cumul annuel = %s EVI2", f3(m$cumule_annuel)))
-  nLr <- length(rl); halfr <- ceiling(nLr / 2)
+  # Une colonne par cycle : printemps à gauche, automne et bilan annuel à droite
+  rl <- c("Cycle de printemps", rl[1:6], "Cycle d'automne et année", rl[7:13])
+  nLr <- length(rl); halfr <- 7L
   p6 <- p6 + cadre(P) +
     ggplot2::labs(title = "(a) Toutes les m\u00e9triques de l'ann\u00e9e", y = indice) + th()
   p6txt <- ggplot2::ggplot() +
@@ -1316,7 +1318,7 @@ figure_etapes_geom <- function(
       text = ggplot2::element_text(family = FONT),
       plot.title = ggplot2::element_text(face = "bold", size = 10, family = FONT),
       plot.margin = ggplot2::margin(2, 8, 2, 8))
-  saver((p6 / p6txt) + patchwork::plot_layout(heights = c(2, 1)), 6L, "\u00c9tape 6 \u2014 R\u00e9capitulatif des m\u00e9triques annuelles", "production annuelle = aire de printemps + aire d'automne ; indice cumul\u00e9 = PB1 + PB2", h = 6)
+  saver((p6 / p6txt) + patchwork::plot_layout(heights = c(2, 1)), 6L, "\u00c9tape 6 : r\u00e9capitulatif des m\u00e9triques annuelles", "production annuelle = aire de printemps + aire d'automne ; indice cumul\u00e9 = PB1 + PB2", h = 6)
 
   invisible(dir_fig)
 }
@@ -1770,7 +1772,7 @@ figure_serie_comparee <- function(
         labels = MOIS_LAB,
         expand = ggplot2::expansion(mult = c(0.02, 0.08))) +
       ggplot2::labs(
-        title = sprintf("%s \u2014 %s (cycles 1 et 2)", MET_LAB[[met]], loc_label(sid)),
+        title = sprintf("%s, %s (cycles 1 et 2)", MET_LAB[[met]], loc_label(sid)),
         subtitle = "Barres épaisses : LOS1.\nBarres fines : LOS2, quand il est détecté.\nUnité : durée en jours (un LOS2 qui dépasse décembre se prolonge l'hiver suivant).",
         x = "Année",
         color = NULL) +
@@ -1826,7 +1828,7 @@ figure_serie_comparee <- function(
       ggplot2::scale_x_continuous(breaks = sort(unique(df$year))) +
       ggplot2::scale_y_continuous(name = "VI au pic (EVI2)") +
       ggplot2::labs(
-        title = sprintf("%s \u2014 %s%s", MET_LAB[[met]], loc_label(sid), if (cycle == 2L) " (cycle 2)" else " (cycle 1)"),
+        title = sprintf("%s, %s%s", MET_LAB[[met]], loc_label(sid), if (cycle == 2L) " (cycle 2)" else " (cycle 1)"),
         subtitle = sprintf("Valeur de l'EVI2 au POS.\nPour %s, elle est lue sur l'EVI2 lissé %s au jour du pic (arrondi au jour inférieur).", tk_name, if (identical(tk_name, "VNP22Q2")) "VNP43IA4" else "MCD43A4"),
         x = "Année",
         color = NULL) +
@@ -1890,7 +1892,7 @@ figure_serie_comparee <- function(
     ggplot2::scale_color_manual(values = c(recalc = COL_REC, turnkey = COL_TK), labels = c(recalc = lab_rec, turnkey = lab_tk)) +
     ggplot2::scale_x_continuous(breaks = sort(unique(df$year))) +
     ggplot2::labs(title = sprintf(
-      "%s \u2014 %s%s",
+      "%s, %s%s",
       MET_LAB[[met]],
       loc_label(sid),
       if (cycle == 2L) " (cycle 2)"
