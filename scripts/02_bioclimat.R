@@ -39,6 +39,27 @@ for (pkg in paquets) {
 if (!requireNamespace("R.utils", quietly = TRUE))
   install.packages("R.utils", repos = "https://cloud.r-project.org")
 
+# Thème commun à toutes les figures : fond blanc, grille légère, titre aligné à gauche, légende en haut
+theme_pheno <- function(base_size = 10, family = "sans") {
+  ggplot2::theme_minimal(base_size = base_size, base_family = family) +
+    ggplot2::theme(
+      plot.title.position = "plot",
+      plot.caption.position = "plot",
+      plot.title = ggplot2::element_text(face = "bold"),
+      plot.subtitle = ggplot2::element_text(colour = "grey35"),
+      plot.caption = ggplot2::element_text(colour = "grey45", hjust = 0),
+      strip.text = ggplot2::element_text(face = "bold", hjust = 0),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major = ggplot2::element_line(colour = "grey90", linewidth = 0.3),
+      legend.position = "top",
+      legend.justification = "left",
+      plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+}
+# Nom des sites dans les titres, et nombres à virgule décimale dans les annotations
+NOM_SITE <- c(LAFAGE = "à la Fage", MERLE = "au Merle")
+nom_site <- function(sid) if (sid %in% names(NOM_SITE)) NOM_SITE[[sid]] else paste("sur le site", sid)
+virgule <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",")
+
 # 0.2 Chemins :
 resoudre_dir_fichiers <- function() {
   v_env <- Sys.getenv("CAMIN_DIR", unset = "")
@@ -424,7 +445,7 @@ figure_era5_vs_safran <- function(sid, era5, safran) {
   s <- s[!duplicated(s$date), , drop = FALSE]
   j <- merge(e, s, by = "date", suffixes = c("_era5", "_safran"))
   j$month <- as.integer(format(j$date, "%m"))
-  f2 <- function(x) sprintf("%.2f", x)
+  f2 <- function(x) virgule(x, 2)
   stats_l <- list()
   sc_l <- list()
   bias_l <- list()
@@ -464,7 +485,7 @@ figure_era5_vs_safran <- function(sid, era5, safran) {
   dir_es <- file.path(DIR_SORTIE, "figures_bioclim", sid)
   dir.create(dir_es, recursive = TRUE, showWarnings = FALSE)
   readr::write_csv(tab, file.path(dir_es, sprintf("comparaison_ERA5_SAFRAN_%s.csv", sid)))
-  th <- function() ggplot2::theme_bw(base_size = 10) +
+  th <- function() theme_pheno(10) +
     ggplot2::theme(
       text = ggplot2::element_text(family = FONT),
       panel.grid.minor = ggplot2::element_blank(),
@@ -495,7 +516,7 @@ figure_era5_vs_safran <- function(sid, era5, safran) {
   scat <- scat[!sapply(scat, is.null)]
   fig_sc <- patchwork::wrap_plots(scat, nrow = 1) +
     patchwork::plot_annotation(
-      title = sprintf("Biais entre ERA5-Land et SAFRAN, jour à jour, sur le site %s", sid),
+      title = sprintf("Biais entre ERA5-Land et SAFRAN, jour à jour, %s", nom_site(sid)),
       subtitle = "Points bleus = valeur journalière.\nRégression en orange.\nBiais = moyenne(ERA5 - SAFRAN).",
       theme = ggplot2::theme(
         plot.title = ggplot2::element_text(face = "bold", size = 12, family = FONT),
@@ -509,7 +530,7 @@ figure_era5_vs_safran <- function(sid, era5, safran) {
     ggplot2::geom_hline(yintercept = 0, color = "grey70", linewidth = 0.4) +
     ggplot2::geom_col(fill = "#0072B2", width = 0.7) +
     ggplot2::facet_wrap(~ variable, scales = "free_y", ncol = 1) +
-    ggplot2::labs(title = sprintf("Biais mensuel moyen entre ERA5-Land et SAFRAN, sur le site %s", sid), subtitle = "Quand la valeur est positive, ERA5-Land est au-dessus de SAFRAN.", x = "Mois", y = "biais moyen (ERA5 - SAFRAN)") +
+    ggplot2::labs(title = sprintf("Biais mensuel moyen entre ERA5-Land et SAFRAN, %s", nom_site(sid)), subtitle = "Quand la valeur est positive, ERA5-Land est au-dessus de SAFRAN.", x = "Mois", y = "biais moyen (ERA5 - SAFRAN)") +
     th() +
     ggplot2::theme(
       plot.subtitle = ggplot2::element_text(size = 8.5, color = "grey30", family = FONT),
@@ -701,7 +722,8 @@ seasonal_trend <- function(df) {
 ann_txt <- function(lab, tr, unit) {
   if (!is.finite(tr$slope))
     return(sprintf("%s : Theil-Sen n.d. (n=%d)", lab, tr$n))
-  sprintf("%s : Theil-Sen %+.3f %s, tau = %+.2f, p = %.3f", lab, tr$slope, unit, tr$tau, tr$p)
+  p_txt <- if (tr$p < 0.001) "p < 0,001" else paste("p =", virgule(tr$p, 3))
+  sprintf("%s : pente de Theil-Sen %s %s, tau de Kendall %s, %s", lab, sub("^([0-9])", "+\\1", virgule(tr$slope, 3)), unit, virgule(tr$tau, 2), p_txt)
 }
 VARS <- list(
   list(
@@ -809,12 +831,12 @@ for (SITE_G in SITES_ID) {
           ggplot2::scale_color_manual(values = cols_map, labels = labs_map, breaks = names(labs_map)) +
           ggplot2::scale_x_continuous(breaks = brks_x) +
           ggplot2::labs(
-            title = sprintf("%s (%s), %s", v$titre, lab_src(src_v), ECHELLES[[scale]]$court),
+            title = sprintf("%s %s (%s), %s", v$titre, nom_site(SITE_G), lab_src(src_v), ECHELLES[[scale]]$court),
             subtitle = ECHELLES[[scale]]$sub, x = "Année", y = v$ylab, color = NULL,
             caption = "Tendance inter-annuelle, période par période : Theil-Sen + Mann-Kendall (droite tiretée)") +
-          ggplot2::theme_bw(base_size = 11, base_family = FONT) +
+          theme_pheno(11, FONT) +
           ggplot2::theme(
-            legend.position = "bottom",
+            legend.position = if (length(labs_map) > 1) "top" else "none",
             panel.grid.minor = ggplot2::element_blank(),
             panel.grid.major = ggplot2::element_line(color = "grey90", linewidth = 0.3),
             plot.title = ggplot2::element_text(face = "bold"))
@@ -896,7 +918,7 @@ for (SITE_G in SITES_ID) {
         g <- g +
           ggplot2::scale_x_continuous(breaks = brks_x) +
           ggplot2::labs(
-            title = sprintf("Indice d'aridité (%s), %s", lab_src(src_ar), ECHELLES[[scale]]$court),
+            title = sprintf("Indice d'aridité %s (%s), %s", nom_site(SITE_G), lab_src(src_ar), ECHELLES[[scale]]$court),
             subtitle = ECHELLES[[scale]]$sub,
             x = "Année",
             y = "AI") +
@@ -910,7 +932,7 @@ for (SITE_G in SITES_ID) {
             family = FONT,
             color = C_GREY,
             label = ann_txt("AI", tr, "/an")) +
-          ggplot2::theme_bw(base_size = 11, base_family = FONT) +
+          theme_pheno(11, FONT) +
           ggplot2::theme(
             panel.grid.minor = ggplot2::element_blank(),
             panel.grid.major = ggplot2::element_line(color = "grey90", linewidth = 0.3),
@@ -1098,7 +1120,7 @@ for (SITE_G in SITES_ID) {
         x = NULL,
         y = v$ylab,
         caption = paste(anns, collapse = "\n")) +
-      ggplot2::theme_minimal(base_size = 11, base_family = FONT) +
+      theme_pheno(11, FONT) +
       ggplot2::theme(
         plot.title.position = "plot",
         plot.caption.position = "plot",

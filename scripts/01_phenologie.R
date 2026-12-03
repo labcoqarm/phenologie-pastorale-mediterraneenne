@@ -54,6 +54,23 @@ suppressPackageStartupMessages({
   library(lubridate)
 })
 
+# Thème commun à toutes les figures : fond blanc, grille légère, titre aligné à gauche, légende en haut
+theme_pheno <- function(base_size = 10, family = "sans") {
+  ggplot2::theme_minimal(base_size = base_size, base_family = family) +
+    ggplot2::theme(
+      plot.title.position = "plot",
+      plot.caption.position = "plot",
+      plot.title = ggplot2::element_text(face = "bold"),
+      plot.subtitle = ggplot2::element_text(colour = "grey35"),
+      plot.caption = ggplot2::element_text(colour = "grey45", hjust = 0),
+      strip.text = ggplot2::element_text(face = "bold", hjust = 0),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major = ggplot2::element_line(colour = "grey90", linewidth = 0.3),
+      legend.position = "top",
+      legend.justification = "left",
+      plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+}
+
 # ============================================================
 # PARTIE A : DÉTECTION PHÉNOLOGIQUE
 # ============================================================
@@ -630,7 +647,7 @@ figure_saisons_geom <- function(
   if (is.null(serie)) return(invisible(NULL))
   lam_lab <- if (!is.null(serie$lissage_txt)) serie$lissage_txt
   else "spline" # sous-titre du panneau (b)
-  f3 <- function(x) if (is.finite(x)) sprintf("%.3f", x)
+  f3 <- function(x) if (is.finite(x)) formatC(x, format = "f", digits = 3, decimal.mark = ",")
   else "-"
   f0 <- function(x) if (is.finite(x)) sprintf("%.0f", x)
   else "-"
@@ -641,7 +658,7 @@ figure_saisons_geom <- function(
     return(invisible(NULL)) }
   m <- detection_geometrique(dz, mois_base = mois_base_site(site)) # Les 25 métriques de l'année
   pts <- serie$pts[serie$pts$date >= (j1 - 15) & serie$pts$date <= (j2 + 15), , drop = FALSE] # points bruts, débordent de 15j
-  pts$classe <- ifelse(pts$w >= 0.9, "bonne (qa>=0.9)", "marginale (qa<0.9)")
+  pts$classe <- ifelse(pts$w >= 0.9, "bonne qualité (QA \u2265 0,9)", "qualité moyenne (QA < 0,9)")
   smy <- serie$sm[serie$sm$date >= (j1 - 15) & serie$sm$date <= (j2 + 15), , drop = FALSE]
   # Courbe d'affichage seulement :
     # ré-interpolation journalière de la série lissée pour un tracé continu entre les points de 8 j.
@@ -681,7 +698,7 @@ figure_saisons_geom <- function(
   sy <- ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.06, 0.18)))
   # Thème commun aux six panneaux
     # show_x n'affiche l'axe des mois que sur le panneau du bas
-  th <- function(show_x = FALSE) ggplot2::theme_minimal(base_size = 10) +
+  th <- function(show_x = FALSE) theme_pheno(10) +
     ggplot2::theme(
       text = ggplot2::element_text(family = FONT),
       panel.grid.minor = ggplot2::element_blank(),
@@ -714,7 +731,7 @@ figure_saisons_geom <- function(
   # (a) observations brutes colorées par qualité + base hivernale
   pa <- ggplot2::ggplot(pts, ggplot2::aes(date, y, color = classe)) +
     ggplot2::geom_point(size = 1.6) +
-    ggplot2::scale_color_manual(values = c("bonne (qa>=0.9)" = C_SOS, "marginale (qa<0.9)" = C_POS)) +
+    ggplot2::scale_color_manual(values = c("bonne qualité (QA \u2265 0,9)" = C_SOS, "qualité moyenne (QA < 0,9)" = C_POS)) +
     sx + sy + ggplot2::labs(title = "(a) Observations EVI2, pondérées par la qualité (QA)", y = "EVI2") + th()
   if (is.finite(m$base)) pa <- pa +
     ggplot2::geom_hline(yintercept = m$base, linetype = "dashed", color = C_BASE, linewidth = 0.5) +
@@ -811,7 +828,7 @@ figure_saisons_geom <- function(
     sprintf("DLOS2 : %s jours", f0(m$DLOS2)),
     sprintf("CB2 : %s EVI2 \u00d7 jour", f3(m$CB2)))
   else lignes <- c(lignes, "cycle 2 : non détecté")
-  lignes <- c(lignes, sprintf("CBan : %s EVI2 \u00d7 jour", f3(m$CBan)), sprintf("cumule_annuel : %s EVI2", f3(m$cumule_annuel)))
+  lignes <- c(lignes, sprintf("CBan : %s EVI2 \u00d7 jour", f3(m$CBan)), sprintf("cumul annuel : %s EVI2", f3(m$cumule_annuel)))
   nL <- length(lignes); half <- ceiling(nL / 2) # réparti en deux colonnes de longueur égale
   colA <- paste(lignes[seq_len(half)], collapse = "\n")
   colB <- paste(lignes[(half + 1):nL], collapse = "\n")
@@ -908,7 +925,7 @@ figure_etapes_geom <- function(
   C_TROU <- "#CC79A7"
   C_W <- "#222222"
   C_GLOB <- "#999999" # C_GLOB pour le max global rejete
-  th <- function() ggplot2::theme_minimal(base_size = 10) +
+  th <- function() theme_pheno(10) +
     ggplot2::theme(
       text = ggplot2::element_text(family = FONT),
       panel.grid.minor = ggplot2::element_blank(),
@@ -934,7 +951,7 @@ figure_etapes_geom <- function(
     m <- detection_geometrique(dz, mois_base = mois_base_site(site))
     smy_raw <- serie$sm[serie$sm$date >= (j1 - 15) & serie$sm$date <= (j2 + 15), , drop = FALSE]
     pts <- serie$pts[serie$pts$date >= (j1 - 15) & serie$pts$date <= (j2 + 15), , drop = FALSE]
-    pts$classe <- ifelse(pts$w >= 0.9, "bonne (QA>=0.9)", "marginale (QA<0.9)")
+    pts$classe <- ifelse(pts$w >= 0.9, "bonne qualité (QA \u2265 0,9)", "qualité moyenne (QA < 0,9)")
     yr <- range(smy_raw$z, na.rm = TRUE)
     list(
       an = an,
@@ -1003,7 +1020,7 @@ figure_etapes_geom <- function(
   p1 <- ggplot2::ggplot() +
     ggplot2::annotate("rect", xmin = P$j1, xmax = win_end, ymin = P$ylo, ymax = P$yhi, fill = C_BASE, alpha = 0.08) +
     ggplot2::geom_point(data = P$pts, ggplot2::aes(date, y, color = classe), size = 1.5) +
-    ggplot2::scale_color_manual(values = c("bonne (QA>=0.9)" = C_SOS, "marginale (QA<0.9)" = C_POS)) +
+    ggplot2::scale_color_manual(values = c("bonne qualité (QA \u2265 0,9)" = C_SOS, "qualité moyenne (QA < 0,9)" = C_POS)) +
     curve_layer(P) +
     ggplot2::geom_hline(yintercept = m$base, linetype = "dashed", color = C_BASE, linewidth = 0.5) +
     ggplot2::annotate(
@@ -1587,7 +1604,7 @@ MET_LAB <- c(SOS = "SOS", POS = "POS", EOS = "EOS", LOS = "LOS", VI_POS = "VI au
 
 FONT <- if (requireNamespace("systemfonts", quietly = TRUE) && "Arial" %in% systemfonts::system_fonts()$family) "Arial" else "sans"
 
-LIB_SITE <- c(LAFAGE = "FAGE", MERLE = "MERLE")
+LIB_SITE <- c(LAFAGE = "La Fage", MERLE = "Le Merle")
 ALT_SITE <- c(LAFAGE = 790, MERLE = 25)
 
 # Libellé de site pour les titres
@@ -1638,7 +1655,9 @@ fmt_md <- function(doy, year) format(as.Date(round(doy) - 1, origin = paste0(yea
 ann_txt <- function(tsa, mk, unit) {
   if (!is.finite(tsa$slope))
     return(sprintf("n=%d : pente non estimable", tsa$n))
-  sprintf("pente de Theil-Sen %+.2f %s | tau de Kendall %+.2f | p = %.3f", tsa$slope, unit, mk$tau, mk$p)
+  virg <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",", flag = if (n == 2 && x > 0) "+" else "")
+  p_txt <- if (mk$p < 0.001) "p < 0,001" else paste("p =", formatC(mk$p, format = "f", digits = 3, decimal.mark = ","))
+  sprintf("pente de Theil-Sen %s %s, tau de Kendall %s, %s", virg(tsa$slope, 2), unit, virg(mk$tau, 2), p_txt)
 }
 
 # Tendance d'une série :
@@ -1777,7 +1796,7 @@ figure_serie_comparee <- function(
         x = "Année",
         color = NULL) +
       ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(linewidth = 1.7))) +
-      ggplot2::theme_bw(base_size = 10, base_family = FONT) +
+      theme_pheno(10, FONT) +
       ggplot2::theme(
         legend.position = "bottom",
         legend.box = "horizontal",
@@ -1832,7 +1851,7 @@ figure_serie_comparee <- function(
         subtitle = sprintf("Valeur de l'EVI2 au POS.\nPour %s, elle est lue sur l'EVI2 lissé %s au jour du pic (arrondi au jour inférieur).", tk_name, if (identical(tk_name, "VNP22Q2")) "VNP43IA4" else "MCD43A4"),
         x = "Année",
         color = NULL) +
-      ggplot2::theme_bw(base_size = 10, base_family = FONT) +
+      theme_pheno(10, FONT) +
       ggplot2::theme(
         legend.position = "bottom",
         legend.box = "horizontal",
@@ -1899,7 +1918,7 @@ figure_serie_comparee <- function(
       else " (cycle 1)"),
       x = "Année",
       color = NULL) +
-    ggplot2::theme_bw(base_size = 10, base_family = FONT) +
+    theme_pheno(10, FONT) +
     ggplot2::theme(
       legend.position = "bottom",
       legend.box = "horizontal",
@@ -2101,7 +2120,7 @@ carte_pheno <- function(
   g +
     ggplot2::coord_sf(expand = FALSE) +
     ggplot2::labs(title = titre, subtitle = sous_titre, x = NULL, y = NULL) +
-    ggplot2::theme_minimal(base_size = 9) +
+    theme_pheno(9) +
     ggplot2::theme(
       legend.position = "right",
       axis.text = ggplot2::element_text(size = 7),
@@ -2238,7 +2257,7 @@ carte_diff <- function(r, titre, poly = NULL) {
       na.value = "transparent",
       name = "jours") +
     ggplot2::labs(title = titre) +
-    ggplot2::theme_minimal(base_size = 10) +
+    theme_pheno(10) +
     ggplot2::theme(plot.title = ggplot2::element_text(size = 9))
   if (!is.null(poly) && requireNamespace("sf", quietly = TRUE)) {
     poly2 <- sf::st_transform(poly, terra::crs(r))

@@ -24,6 +24,23 @@ suppressPackageStartupMessages({
   library(ggplot2)
 })
 
+# Thème commun à toutes les figures : fond blanc, grille légère, titre aligné à gauche, légende en haut
+theme_pheno <- function(base_size = 10, family = "sans") {
+  ggplot2::theme_minimal(base_size = base_size, base_family = family) +
+    ggplot2::theme(
+      plot.title.position = "plot",
+      plot.caption.position = "plot",
+      plot.title = ggplot2::element_text(face = "bold"),
+      plot.subtitle = ggplot2::element_text(colour = "grey35"),
+      plot.caption = ggplot2::element_text(colour = "grey45", hjust = 0),
+      strip.text = ggplot2::element_text(face = "bold", hjust = 0),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major = ggplot2::element_line(colour = "grey90", linewidth = 0.3),
+      legend.position = "top",
+      legend.justification = "left",
+      plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+}
+
 # 1. Configuration :
 resoudre_dir_fichiers <- function() {
   v_env <- Sys.getenv("CAMIN_DIR", unset = "")
@@ -268,7 +285,7 @@ lib_clim_full <- function(col) {
   b <- sub("_mean$", "", col)
   v <- sub("_.*$", "", b)
   f <- sub("^[^_]*_", "", b)
-  sprintf("%s - %s", lib_var1(v), lib_fen1(f))
+  sprintf("%s, %s", lib_var1(v), lib_fen1(f))
 }
 # ASCII pour noms de fichiers (minuscules, sans accents, tirets)
 slugify <- function(s) {
@@ -1112,13 +1129,13 @@ if (length(resultats) >= 2L) {
           couche_site +
           ggplot2::scale_color_manual(values = COL_SITE, labels = LAB_SITE) +
           ggplot2::coord_cartesian(xlim = lims_x, ylim = lims_y) +
-          ggplot2::labs(title = paste(strwrap(titre_fig, width = 80), collapse = "\n"),
+          ggplot2::labs(title = paste(strwrap(sub("selon ([[:upper:]])", "selon \\L\\1", titre_fig, perl = TRUE), width = 80), collapse = "\n"),
             subtitle = sub_txt,
             x = xlab,
             y = ylab,
             color = NULL,
             caption = cap) +
-          ggplot2::theme_minimal(base_size = 11, base_family = FONT_FIG) +
+          theme_pheno(11, FONT_FIG) +
           ggplot2::theme(
             plot.title.position = "plot",
             plot.caption.position = "plot",
@@ -1139,7 +1156,7 @@ if (length(resultats) >= 2L) {
         ggplot2::scale_color_manual(values = COL_SITE, labels = LAB_SITE) +
         ggplot2::coord_cartesian(clip = "off") +
         ggplot2::labs(title = sprintf("%s vs %s", ylab, xlab), subtitle = sprintf("droite = ensemble brut (rho = %.2f) ; intra-site z-score rho = %.2f %s ; detail par site en encart", rho_brut, rho_g, eg), x = xlab, y = ylab, color = NULL) +
-        ggplot2::theme_bw(base_size = 11) +
+        theme_pheno(11) +
         ggplot2::theme(
           text = ggplot2::element_text(family = FONT_FIG),
           legend.position = "bottom",
@@ -1206,7 +1223,7 @@ if (length(resultats) >= 2L) {
             ggplot2::geom_point(color = COL_SITE[[sx]], size = 1.1, alpha = 0.9) +
             ggplot2::geom_smooth(method = "lm", se = FALSE, formula = y ~ x, color = COL_SITE[[sx]], linewidth = 0.6) +
             ggplot2::labs(title = sprintf("%s (rho = %.2f)", LAB_SITE[[sx]], rs)) +
-            ggplot2::theme_bw(base_size = 7) +
+            theme_pheno(7) +
             ggplot2::theme(
               plot.title = ggplot2::element_text(size = 7, face = "bold", color = COL_SITE[[sx]]),
               plot.background = ggplot2::element_rect(fill = "white", color = COL_SITE[[sx]], linewidth = 0.7),
@@ -1527,7 +1544,7 @@ if (length(resultats) >= 2L) {
   if (requireNamespace("ggplot2", quietly = TRUE)) {
     DIR_RETRO <- file.path(DIR_SORTIE, "figures_retrospective")
     dir.create(DIR_RETRO, recursive = TRUE, showWarnings = FALSE)
-    COL_CLIM <- "#0072B2"
+    COL_CLIM <- "#6a51a3" # violet : distinct des deux couleurs de site
     COL_TEND <- "grey40"
     COL_SITE_RETRO <- c(LAFAGE = "#0072B2", MERLE = "#D55E00")
     etoile_t <- function(p)
@@ -1639,18 +1656,18 @@ if (length(resultats) >= 2L) {
         ggplot2::labs(
           title = titre,
           subtitle = sprintf(
-            "phénologie : %s (%s)%sClimat (bleu) : %s (%s)%sTendance par décennie : phénologie %+.2f%s, climat %+.3f%s",
+            "Phénologie : %s (%s)%sClimat (en violet) : %s (%s)%sTendance par décennie : phénologie %s%s, climat %s%s",
             pheno_nom(ph),
             u_obs, SUB_BR,
             lib_x,
             u_cli,
             SUB_BR,
-            po[1] * 10,
+            formatC(po[1] * 10, format = "f", digits = 2, decimal.mark = ",", flag = "+"),
             esc_et(etoile_t(po[2])),
-            pc[1] * 10,
+            formatC(pc[1] * 10, format = "f", digits = 3, decimal.mark = ",", flag = "+"),
             esc_et(etoile_t(pc[2]))),
           x = "Année") +
-        ggplot2::theme_bw(base_size = 11, base_family = FONT_FIG) +
+        theme_pheno(11, FONT_FIG) +
         ggplot2::theme(
           plot.title = ggplot2::element_text(face = "bold"),
           plot.subtitle = elem_sous_titre(8, "grey30"),
@@ -1674,7 +1691,7 @@ if (length(resultats) >= 2L) {
             names(dd) <- c("year", "y", "x", "site")
             dd$site <- factor(dd$site, levels = names(COL_SITE_RETRO))
             r <- fig_retro(dd, ph, V, sprintf(
-              "%s - Fage et Merle (centré-réduit par site)",
+              "%s, la Fage et le Merle (centré-réduit par site)",
               pheno_nom(ph)),
               file.path(DIR_RETRO, sprintf("retro_%s__%s_commun.png", ph, sub("_mean$", "", V))),
               TRUE,
@@ -1693,7 +1710,7 @@ if (length(resultats) >= 2L) {
             dd,
             ph,
             V,
-            sprintf("%s - %s", pheno_nom(ph), LAB_SITE[[sc]]),
+            sprintf("%s, %s", pheno_nom(ph), LAB_SITE[[sc]]),
             file.path(DIR_RETRO, sprintf("retro_%s__%s_%s.png", ph, sub("_mean$", "", V), sc)),
             FALSE,
             unname(COL_SITE_RETRO[[sc]]))
