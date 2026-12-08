@@ -16,3 +16,4 @@ fichiers/02_bioclimat/*
 !fichiers/02_bioclimat/SIM2_*.csv
 fichiers/03_determinants/
 *.zip
+*.pdf

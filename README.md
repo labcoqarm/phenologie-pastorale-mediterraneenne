@@ -19,9 +19,13 @@ Les scripts R s'enchaînent : 02 ne dépend pas de 01, mais 03 lit leurs deux so
 
 ## Méthode
 
-**Acquisition.** L'EVI2 est calculé sur les réflectances NBAR de MCD43A4, en gardant les pixels de qualité 0 ou 1. Chaque année est découpée en 46 fenêtres de 8 jours. Dans chaque fenêtre, `qualityMosaic` retient le meilleur pixel et garde sa date réelle d'observation. La valeur du site est la médiane des pixels dont le centre tombe dans l'emprise.
+### Acquisition
 
-**Phénométriques.** Une spline pénalisée (`smooth.spline`, 13 degrés de liberté par an) est ajustée année par année, avec 60 jours de marge de chaque côté pour éviter les ruptures au 1er janvier. Sur la courbe lissée :
+L'EVI2 est calculé sur les réflectances NBAR de MCD43A4, en gardant les pixels de qualité 0 ou 1. Chaque année est découpée en 46 fenêtres de 8 jours. Dans chaque fenêtre, `qualityMosaic` retient le meilleur pixel et garde sa date réelle d'observation. La valeur du site est la médiane des pixels dont le centre tombe dans l'emprise.
+
+### Phénométriques
+
+Une spline pénalisée (`smooth.spline`, 13 degrés de liberté par an) est ajustée année par année, avec 60 jours de marge de chaque côté pour éviter les ruptures au 1er janvier. Sur la courbe lissée :
 
 - La base hivernale est la moyenne de janvier (et de février à la Fage).
 - POS1 est le maximum entre mi-mars et fin août, sauf si un pic plus précoce est assez marqué.
@@ -33,9 +37,13 @@ Les aires (CB1, CB2, CBan) sont approchées par des triangles.
 
 ![Métriques d'une année à la Fage](figures/metriques_lafage_2015.png)
 
-**Climat.** SAFRAN (Météo-France, maille de 8 km) sert de référence. On en tire la température, les précipitations, l'ETP, l'humidité du sol et l'indice d'aridité P/ETP. Les tendances sont estimées par la pente de Theil-Sen, et leur significativité testée par Mann-Kendall.
+### Climat
 
-**Déterminants.** Chaque phénométrique est corrélée à chaque variable climatique, sur 25 fenêtres allant du mois à l'année entière. Le calcul est fait par site, puis sur les deux sites ensemble après centrage-réduction par site.
+SAFRAN (Météo-France, maille de 8 km) sert de référence. On en tire la température, les précipitations, l'ETP, l'humidité du sol et l'indice d'aridité P/ETP. Les tendances sont estimées par la pente de Theil-Sen, et leur significativité testée par Mann-Kendall.
+
+### Déterminants
+
+Chaque phénométrique est corrélée à chaque variable climatique, sur 25 fenêtres allant du mois à l'année entière. Le calcul est fait par site, puis sur les deux sites ensemble après centrage-réduction par site.
 
 ## Résultats principaux
 
@@ -66,11 +74,14 @@ S'y ajoutent des corrections sans effet sur les chiffres :
 - Le bootstrap a une graine fixe, donc les intervalles de confiance ne changent plus d'une exécution à l'autre.
 - `02_bioclimat.R` lit les extraits SAFRAN par site avant de chercher les fichiers nationaux. Avant, il sautait tout le calcul sans prévenir quand ces fichiers manquaient.
 - Les `tryCatch` ont été retirés. J'ai vérifié qu'aucun ne se déclenchait sur ces données. Un fichier manquant arrête désormais le script avec un message explicite.
+- Le tableau de synthèse de `03_determinants.R` affichait POS2, EOS2 et LOS2 à la place de POS1, EOS1 et LOS1.
+- `02_bioclimat.R` signale quand une source n'a pas d'ETP fournie et que l'ETP de Hargreaves-Samani la remplace.
+- Les figures sont en Arial, avec les mois en français.
 
 ## Reproduire
 
 1. Ouvrir `phenologie_pastorale.Rproj` dans RStudio.
-2. Installer les packages : `install.packages(c("terra", "sf", "dplyr", "tibble", "tidyr", "readr", "stringr", "lubridate", "purrr", "here", "ggplot2", "scales", "tidyterra", "ggspatial", "boot", "Kendall", "ggrepel", "data.table", "patchwork", "gridExtra", "ggtext", "systemfonts"))`.
+2. Installer les packages : `install.packages(c("terra", "sf", "dplyr", "tibble", "tidyr", "readr", "stringr", "lubridate", "purrr", "here", "ggplot2", "scales", "tidyterra", "ggspatial", "boot", "Kendall", "ggrepel", "data.table", "patchwork", "gridExtra", "ggtext"))`.
 3. Lancer `scripts/01_phenologie.R`, puis `scripts/02_bioclimat.R`, puis `scripts/03_determinants.R`. Les sorties s'écrivent dans `fichiers/01_phenologie`, `fichiers/02_bioclimat` et `fichiers/03_determinants`.
 
 Les données d'entrée sont dans `fichiers/` :
@@ -79,13 +90,22 @@ Les données d'entrée sont dans `fichiers/` :
 - `vect` contient les emprises des deux sites.
 - `02_bioclimat/SIM2_*.csv` contient les extraits SAFRAN des deux mailles.
 
-Pour retélécharger SAFRAN en entier (fichiers `QUOT_SIM2_*.csv.gz` sur meteo.data.gouv.fr, 3 Go), il faut les déposer dans `fichiers/meteoData/` et supprimer les extraits. Pour relancer l'acquisition, il faut coller `00_GEE.js` dans le Code Editor de Google Earth Engine : la marche à suivre est en tête du script.
+Pour retélécharger SAFRAN en entier (fichiers `QUOT_SIM2_*.csv.gz` sur meteo.data.gouv.fr, 3 Go), il faut les déposer dans `fichiers/meteoData/` et supprimer les extraits. Pour relancer l'acquisition, voir la section suivante.
+
+## Relancer l'acquisition GEE
+
+1. Avoir un compte Google et un projet Cloud enregistré pour Earth Engine (code.earthengine.google.com/register). L'usage non commercial est gratuit ; depuis le 26 septembre 2025, il faut remplir le questionnaire d'éligibilité pour garder l'accès.
+2. Charger les emprises des sites comme assets : dans le Code Editor, onglet Assets, NEW, Table upload, Shapefile, avec les fichiers `.shp`, `.shx`, `.dbf` et `.prj` de `fichiers/vect`. Reporter les chemins des assets dans `SITES_CONFIG` et vérifier que le projet Cloud actif est celui qui les contient.
+3. Coller `scripts/00_GEE.js` dans un nouveau script du Code Editor. Choisir le produit dans `RUNNER_TO_RUN`, ou `'all'` pour tous ceux cochés dans `RUNNERS_ACTIFS`, puis cliquer sur Run et lancer chaque tâche dans l'onglet Tasks.
+4. Télécharger les dossiers `CAMIN_*` créés sur Google Drive et les déposer dans `fichiers/00_GEE/`, sans renommer les fichiers : ce sont les noms qu'attendent les scripts R.
+
+Les CSV sont rapides. Les rasters (une image par année et par site) sont lourds : mieux vaut les lancer par lots. Si le quota mensuel de calcul est épuisé, les tâches continuent plus lentement.
 
 ## Données
 
-- MODIS MCD43A4 et MCD12Q2, VIIRS VNP43IA4 et VNP22Q2 : NASA LP DAAC, via Google Earth Engine.
-- ERA5-Land : Copernicus Climate Change Service, via Google Earth Engine.
-- SAFRAN SIM2 quotidien : Météo-France, licence ouverte Etalab.
+- MODIS MCD43A4 et MCD12Q2, VIIRS VNP43IA4 et VNP22Q2 : NASA LP DAAC, via Google Earth Engine. Données de la NASA, sans restriction de réutilisation.
+- ERA5-Land : Copernicus Climate Change Service, via Google Earth Engine. Licence Copernicus, réutilisation libre avec mention de la source.
+- SAFRAN SIM2 quotidien : Météo-France, Licence Ouverte 2.0 (Etalab).
 
 ## Auteur
 

@@ -1,21 +1,5 @@
-# Armand Lecoq, 2026
-# Script 3 : déterminants
-
-# ============================================================
-# SOMMAIRE
-# ------------------------------------------------------------
-# 1. Configuration
-# 2. Traitement d'un site
-# 2.1 Corrélations Spearman + BH
-# 3. Comparaison inter-sites + ensemble
-# 3.1 Convergence inter-sites
-# 3.2 Ensemble (z-score intra-site)
-# 3.3 Tableau de synthèse
-# 3.4 Dataset global
-# 3.5 Corrélation pheno x pheno
-# 3.6 CSV des 4 familles significatives
-# 3.7 Matrices pheno x pheno
-# ============================================================
+# Script 3 : déterminants. Armand Lecoq, 2026
+# 1 réglages, 2 traitement d'un site (Spearman et Benjamini-Hochberg), 3 comparaison des sites et ensemble, puis tableaux et figures
 
 suppressPackageStartupMessages({
   library(dplyr)
@@ -25,7 +9,7 @@ suppressPackageStartupMessages({
 })
 
 # Thème commun à toutes les figures : fond blanc, grille légère, titre aligné à gauche, légende en haut
-theme_pheno <- function(base_size = 10, family = "sans") {
+theme_pheno <- function(base_size = 10, family = "Arial") {
   ggplot2::theme_minimal(base_size = base_size, base_family = family) +
     ggplot2::theme(
       plot.title.position = "plot",
@@ -40,32 +24,29 @@ theme_pheno <- function(base_size = 10, family = "sans") {
       legend.justification = "left",
       plot.background = ggplot2::element_rect(fill = "white", colour = NA))
 }
+ggplot2::update_geom_defaults("text", list(family = "Arial"))
+ggplot2::update_geom_defaults("label", list(family = "Arial"))
 
 # 1. Configuration :
 resoudre_dir_fichiers <- function() {
   v_env <- Sys.getenv("CAMIN_DIR", unset = "")
-  if (v_env != "" && dir.exists(v_env))
-    return(v_env)
+  if (v_env != "" && dir.exists(v_env)) return(v_env)
   args <- commandArgs(trailingOnly = TRUE)
   arg_dir <- grep("^--dir=", args, value = TRUE)
   if (length(arg_dir) > 0) {
     v_cli <- sub("^--dir=", "", arg_dir[1])
-    if (dir.exists(v_cli))
-      return(v_cli)
+    if (dir.exists(v_cli)) return(v_cli)
   }
   if (requireNamespace("here", quietly = TRUE)) {
     v_here <- file.path(here::here(), "fichiers")
-    if (dir.exists(v_here))
-      return(v_here)
+    if (dir.exists(v_here)) return(v_here)
   }
   stop("Dossier fichiers/ introuvable : ouvrir le projet .Rproj, ou définir CAMIN_DIR, ou passer --dir=")
 }
 
 DIR_FICHIERS <- resoudre_dir_fichiers()
 DIR_PHENOFIT <- file.path(DIR_FICHIERS, "01_phenologie") # à adapter : dossier des sorties du script 1
-# Continuité VIIRS après MODIS (Terra/Aqua fin de vie ~2027).
-# "MCD43A4" = MODIS (defaut).
-# Passer à "VNP43IA4" pour correler la phenologie VIIRS, une fois que 01 a produit saisons_geom_VNP43IA4_EVI2_<SITE>.csv
+# MCD43A4 par défaut ; VNP43IA4 pour la phénologie VIIRS, une fois que 01 a produit saisons_geom_VNP43IA4_EVI2_<SITE>.csv
 CAPTEUR_PHENO <- "MCD43A4" # à adapter : MCD43A4 (défaut) ou VNP43IA4 pour VIIRS
 DIR_BIOCLIM <- file.path(DIR_FICHIERS, "02_bioclimat") # à adapter : dossier des sorties du script 2
 DIR_SORTIE <- file.path(DIR_FICHIERS, "03_determinants")
@@ -76,16 +57,14 @@ SITES <- c("LAFAGE", "MERLE") # à adapter : sites (doivent matcher les noms de 
 N_MIN <- 5L # n minimal de paires pour un test Spearman
 BASE_ETOILES <- "p_adj_BH" # base des etoiles du tableau 2 : "p_adj_BH" (FDR) ou "p_value" (p brut)
 
-
-# 2. traitement d'un site :
-# Helpers : meilleur corrélé/phénométrique
+# 2. Traitement d'un site
+# Meilleur corrélé de chaque phénométrique
 faire_champions <- function(cl, phenos) { # 1 ligne / phénométrique : le corrélé significatif au plus fort |rho|
   etoile <- function(p)
     ifelse(is.na(p), NA_character_, ifelse(p < 0.001, "***", ifelse(p < 0.01, "**", ifelse(p < 0.05, "*", "NS"))))
   out <- lapply(phenos, function(ph) {
     sb <- cl[cl$pheno == ph & is.finite(cl$rho) & !is.na(cl$p_adj_BH) & cl$p_adj_BH < 0.05, , drop = FALSE]
-    if (nrow(sb) == 0L)
-      return(data.frame(
+    if (nrow(sb) == 0L) return(data.frame(
         pheno = ph,
         bioclim = NA_character_,
         variable = NA_character_,
@@ -101,8 +80,7 @@ faire_champions <- function(cl, phenos) { # 1 ligne / phénométrique : le corr�
       pheno = ph,
       bioclim = sb$bioclim[i],
       variable = parts[1],
-      fenetre = if (length(parts) >= 2L) parts[2]
-      else NA_character_,
+      fenetre = if (length(parts) >= 2L) parts[2] else NA_character_,
       rho = round(sb$rho[i], 3),
       p_adj_BH = signif(sb$p_adj_BH[i], 3),
       signif = etoile(sb$p_adj_BH[i]),
@@ -128,7 +106,7 @@ faire_significatifs <- function(cl) { # Toutes les corrélations BH-significativ
 }
 
 # Police des figures
-FONT_FIG <- if (requireNamespace("systemfonts", quietly = TRUE) && "Arial" %in% systemfonts::system_fonts()$family) "Arial" else "sans"
+FONT_FIG <- "Arial"
 HAS_GGTEXT <- requireNamespace("ggtext", quietly = TRUE)
 elem_sous_titre <- function(size = 8, color = "grey30")
   if (HAS_GGTEXT) ggtext::element_textbox_simple(
@@ -189,16 +167,13 @@ LIB_PHENO <- c(
 LIB_SITE <- c(LAFAGE = "Fage", MERLE = "Merle") # à adapter : libellés de site
 lib_fen1 <- function(f) {
   v <- LIB_FEN[f]
-  if (length(v) == 0L || is.na(v)) f
-  else unname(v) }
+  if (length(v) == 0L || is.na(v)) f else unname(v) }
 lib_var1 <- function(v) {
   x <- LIB_VAR[v]
-  if (length(x) == 0L || is.na(x)) v
-  else unname(x) }
+  if (length(x) == 0L || is.na(x)) v else unname(x) }
 lib_pheno1 <- function(p) {
   x <- LIB_PHENO[p]
-  if (length(x) == 0L || is.na(x)) p
-  else unname(x) }
+  if (length(x) == 0L || is.na(x)) p else unname(x) }
 # noms longs de fenêtre (mois en toutes lettres) pour les colonnes detaillées
 LIB_FEN_LONG <- c(
   annuel = "année entière",
@@ -255,32 +230,27 @@ pheno_nom <- function(p) sub(" \\(.*\\)$", "", lib_pheno1(p))
 desc_correle <- function(vr) {
   if (vr %in% names(LIB_PHENO)) {
     fo <- PHENO_FORMULE[vr]
-    det <- if (is.na(fo)) pheno_nom(vr)
-    else sprintf("%s = %s", pheno_nom(vr), unname(fo))
+    det <- if (is.na(fo)) pheno_nom(vr) else sprintf("%s = %s", pheno_nom(vr), unname(fo))
     return(c(court = vr, long = det))
   }
   b <- sub("_mean$", "", vr)
   v <- sub("_.*$", "", b)
   f <- sub("^[^_]*_", "", b)
-  vc <- if (is.na(VAR_CODE[v])) v
-  else unname(VAR_CODE[v])
-  fl <- if (is.na(LIB_FEN_LONG[f])) f
-  else unname(LIB_FEN_LONG[f])
+  vc <- if (is.na(VAR_CODE[v])) v else unname(VAR_CODE[v])
+  fl <- if (is.na(LIB_FEN_LONG[f])) f else unname(LIB_FEN_LONG[f])
   fo <- VAR_FORMULE[v]
-  det <- if (is.na(fo)) sprintf("%s, %s", lib_var1(v), fl)
-  else sprintf("%s, %s = %s", lib_var1(v), fl, unname(fo))
+  det <- if (is.na(fo)) sprintf("%s, %s", lib_var1(v), fl) else sprintf("%s, %s = %s", lib_var1(v), fl, unname(fo))
   c(court = sprintf("%s-%s", vc, f), long = det)
 }
 # libellé d'axe : nom lisible sans code, fenêtre en toutes lettres
 lib_axe <- function(vr) {
-  if (vr %in% names(LIB_PHENO))
-    return(pheno_nom(vr))
+  if (vr %in% names(LIB_PHENO)) return(pheno_nom(vr))
   b <- sub("_mean$", "", vr)
   v <- sub("_.*$", "", b)
   f <- sub("^[^_]*_", "", b)
   sprintf("%s, %s", lib_var1(v), if (is.na(LIB_FEN_LONG[f])) f else unname(LIB_FEN_LONG[f]))
 }
-# code colonne climat -> "Variable - fenêtre" (ex SWI_B4_mean -> "Humidité du sol - juilaoût")
+# Code de colonne climat en libellé « variable, fenêtre », par exemple SWI_B4_mean en « Humidité du sol, juillet-août »
 lib_clim_full <- function(col) {
   b <- sub("_mean$", "", col)
   v <- sub("_.*$", "", b)
@@ -291,16 +261,15 @@ lib_clim_full <- function(col) {
 slugify <- function(s) {
   s <- tolower(s)
   s <- chartr("àâäáéèêëïîôöùûüçñ’'", "aaaaeeeeiioouuucn  ", s)
-  s <- gsub("[^a-z0-9]+", "-", s); s <- gsub("(^-+|-+$)", "", s); s
+  s <- gsub("[^a-z0-9]+", "-", s)
+  s <- gsub("(^-+|-+$)", "", s)
+  s
 }
 traiter_site <- function(SITE) {
-  PHENO_CSV <- file.path(
-    DIR_PHENOFIT,
-    sprintf("saisons_geom_%s_EVI2_%s.csv", CAPTEUR_PHENO, SITE)) # à adapter : indice (EVI2) si l'indice change
+  PHENO_CSV <- file.path(DIR_PHENOFIT, sprintf("saisons_geom_%s_EVI2_%s.csv", CAPTEUR_PHENO, SITE)) # à adapter : indice (EVI2) si l'indice change
   DAILY_CSV <- file.path(DIR_BIOCLIM, sprintf("bioclim_%s_daily_long.csv", SITE))
-  
-  # fenêtres calendaires + statistiques
-  # à adapter : fenêtres mensuelles de corrélation (choix méthodologique)
+
+  # Fenêtres calendaires de corrélation (choix de méthode, à adapter)
   FENETRES <- list(
     annuel = 1:12,
     S1 = 1:6,
@@ -329,7 +298,7 @@ traiter_site <- function(SITE) {
     M12 = 12
   )
   STATS <- list(mean = function(v) mean(v, na.rm = TRUE) )
-  
+
   # variables climatiques : label, colonne journaliere, source
   VARS_CLIM <- list(
     list(label = "T", col = "Tmean_C", src = "SAFRAN"),
@@ -339,9 +308,8 @@ traiter_site <- function(SITE) {
     list(label = "SWE", col = "SWE_mm", src = "SAFRAN")
   )
   SRC_ARIDITE <- "SAFRAN" # à adapter : source climat pour P/PET (doit matcher la colonne source du daily_long)
-  
-  # Agregation d'une variable journaliere sur toutes les fenêtres
-  # sub : data.frame(year, month, value) déjà filtre source + fini.
+
+  # Agrégation d'une variable journalière (year, month, value, déjà filtrée) sur toutes les fenêtres
   agreger_fenetres <- function(sub, label, annees) {
     out <- data.frame(year = annees)
     for (fn in names(FENETRES)) {
@@ -353,7 +321,7 @@ traiter_site <- function(SITE) {
     }
     out
   }
-  
+
   # aridité : somme(P) / somme(PET) par fenêtre (une valeur par année)
   aridite_fenetres <- function(daily, src, annees) {
     m <- daily[daily$source == src, c("year", "month", "P_mm", "PET_mm")]
@@ -369,17 +337,13 @@ traiter_site <- function(SITE) {
     }
     out
   }
-  
-  etoiles <- function(p) ifelse(
-    is.na(p),
-    NA_character_,
-    ifelse(p < 0.001, "***", ifelse(p < 0.01, "**", ifelse(p < 0.05, "*", "NS"))))
+
+  etoiles <- function(p) ifelse(is.na(p), NA_character_, ifelse(p < 0.001, "***", ifelse(p < 0.01, "**", ifelse(p < 0.05, "*", "NS"))))
 
   # 1. Phénométriques MCD43A4
-  if (!file.exists(PHENO_CSV))
-    stop(sprintf("phenometriques absentes : %s", PHENO_CSV))
+  if (!file.exists(PHENO_CSV)) stop(sprintf("phenometriques absentes : %s", PHENO_CSV))
   PH <- readr::read_csv(PHENO_CSV, show_col_types = FALSE)
-  
+
   PHENO_COLS <- c(
     SOS1 = "SOS1",
     POS1 = "POS1",
@@ -396,30 +360,24 @@ traiter_site <- function(SITE) {
   pheno <- data.frame(year = as.integer(PH$annee))
   for (nm in names(PHENO_COLS)) {
     src <- PHENO_COLS[[nm]]
-    pheno[[nm]] <- if (src %in% names(PH)) suppressWarnings(as.numeric(PH[[src]]))
-    else NA_real_
+    pheno[[nm]] <- if (src %in% names(PH)) suppressWarnings(as.numeric(PH[[src]])) else NA_real_
   }
-  # cycle 2 : restreindre aux années au 2e pic reel (pic2 == TRUE)
-  # SOS2 est rempli même sans 2e pic : masquage
-  pic2_ok <- if ("pic2" %in% names(PH)) toupper(as.character(PH$pic2)) %in% c("TRUE", "VRAI", "1")
-  else rep(FALSE, nrow(PH))
+  # Cycle 2 gardé seulement les années à 2e pic réel : SOS2 est rempli même sans 2e pic
+  pic2_ok <- if ("pic2" %in% names(PH)) toupper(as.character(PH$pic2)) %in% c("TRUE", "VRAI", "1") else rep(FALSE, nrow(PH))
   COLS_C2 <- c("SOS2", "POS2", "PB2", "DLOS2", "CB2")
-  for (nm in COLS_C2)
-    if (nm %in% names(pheno)) pheno[[nm]][!pic2_ok] <- NA_real_
-  
+  for (nm in COLS_C2) if (nm %in% names(pheno)) pheno[[nm]][!pic2_ok] <- NA_real_
+
   PHENO_NAMES <- names(PHENO_COLS)
   COLS_ZERO <- c("LOS1", "PB1", "CB1", "PB2", "DLOS2", "CB2")
-  for (nm in COLS_ZERO)
-    if (nm %in% names(pheno)) pheno[[nm]][!is.finite(pheno[[nm]])] <- 0
-  
+  for (nm in COLS_ZERO) if (nm %in% names(pheno)) pheno[[nm]][!is.finite(pheno[[nm]])] <- 0
+
   # 2. Climat : fenêtres calendaires
-  if (!file.exists(DAILY_CSV))
-    stop(sprintf("journalier climat absent : %s", DAILY_CSV))
+  if (!file.exists(DAILY_CSV)) stop(sprintf("journalier climat absent : %s", DAILY_CSV))
   DAILY <- readr::read_csv(DAILY_CSV, show_col_types = FALSE)
   DAILY$year <- as.integer(DAILY$year)
   DAILY$month <- as.integer(DAILY$month)
   ANNEES <- sort(unique(pheno$year))
-  
+
   climat <- data.frame(year = ANNEES)
   for (v in VARS_CLIM) {
     if (!v$col %in% names(DAILY)) { next }
@@ -439,59 +397,45 @@ traiter_site <- function(SITE) {
     climat <- merge(climat, ari_her, by = "year", all.x = TRUE)
   }
   CLIM_NAMES <- setdiff(names(climat), "year")
-  
+
   # tableau 1 : phénométriques + climat
   tab1 <- merge(pheno, climat, by = "year", all.x = TRUE)
   tab1 <- tab1[order(tab1$year), ]
-  # readr::write_csv(tab1, file.path(DIR_SORTIE, sprintf("tableau1_donnees_MCD43A4_%s.csv", SITE)), na = "")
-  # ok("tableau 1 : %d années x %d colonnes -> tableau1_donnees_MCD43A4_%s.csv",
-  # nrow(tab1), ncol(tab1) - 1L, SITE)
-  
+
   # 2.1 Corrélations Spearman + BH (tableau 2)
   res <- list()
   for (ph in PHENO_NAMES) {
     y <- tab1[[ph]]
     if (sum(is.finite(y)) < N_MIN) next
     for (cl in CLIM_NAMES) {
-      if (ph == "CBan" && sub("^[^_]*_", "", sub("_mean$", "", cl)) != "annuel") next # CBan : climat en fenêtre annuelle uniquement (Florence)
+      if (ph == "CBan" && sub("^[^_]*_", "", sub("_mean$", "", cl)) != "annuel") next # CBan : climat en fenêtre annuelle uniquement
       x <- tab1[[cl]]
       keep <- is.finite(x) & is.finite(y)
       if (sum(keep) < N_MIN) next
       if (stats::sd(x[keep]) == 0 || stats::sd(y[keep]) == 0) next
       ct <- suppressWarnings(cor.test(x[keep], y[keep], method = "spearman", exact = FALSE))
       if (is.null(ct)) next
-      res[[length(res) + 1L]] <- data.frame(
-        pheno = ph,
-        bioclim = cl,
-        n = sum(keep),
-        rho = unname(ct$estimate),
-        p_value = ct$p.value,
-        stringsAsFactors = FALSE)
+      res[[length(res) + 1L]] <- data.frame(pheno = ph, bioclim = cl, n = sum(keep), rho = unname(ct$estimate), p_value = ct$p.value, stringsAsFactors = FALSE)
     }
   }
   if (length(res) == 0) stop("aucune correlation calculable (verifier les entrees)")
-  
+
   cor_long <- dplyr::bind_rows(res) |>
     dplyr::group_by(pheno) |>
     dplyr::mutate(p_adj_BH = p.adjust(p_value, method = "BH")) |>
     dplyr::ungroup()
   cor_long$signif <- etoiles(cor_long[[BASE_ETOILES]])
   cor_long <- dplyr::arrange(cor_long, pheno, p_adj_BH)
-  # readr::write_csv(cor_long, file.path(DIR_SORTIE, sprintf("correlations_MCD43A4_%s.csv", SITE)), na = "")
-  # ok("corrélations : %d couples (phénométrique x climat) -> correlations_MCD43A4_%s.csv", nrow(cor_long), SITE)
-  
+
   # tableau 2 : matrice de significativité (phénométrique x variable climatique)
   tab2 <- cor_long |>
     dplyr::select(pheno, bioclim, signif) |>
     tidyr::pivot_wider(names_from = bioclim, values_from = signif)
   tab2 <- tab2[match(PHENO_NAMES, tab2$pheno), , drop = FALSE]
   tab2 <- tab2[!is.na(tab2$pheno), , drop = FALSE]
-  # readr::write_csv(tab2, file.path(DIR_SORTIE, sprintf("tableau2_significativite_MCD43A4_%s.csv", SITE)), na = "")
-  # ok("tableau 2 : %d phénométriques x %d variables climatiques -> tableau2_significativite_MCD43A4_%s.csv",
-  # nrow(tab2), ncol(tab2) - 1L, SITE)
-  
+
   n_lvl <- table(factor(cor_long$signif, levels = c("***", "**", "*", "NS")))
-  
+
   FEN_LIB <- LIB_FEN
   VAR_LIB <- LIB_VAR
   PHENO_LIB <- LIB_PHENO
@@ -513,19 +457,15 @@ traiter_site <- function(SITE) {
     CBan = "CBan (an)")
   .hdr <- function(nm) {
     h <- PHENO_HDR[nm]
-    if (is.na(h)) nm
-    else unname(h) }
+    if (is.na(h)) nm else unname(h) }
   .fmt_pheno <- function(nm, x) {
-    d <- if (nm %in% c("PB1", "PB2")) 3L
-    else if (nm %in% c("CB1", "CB2")) 2L
-    else 0L
+    d <- if (nm %in% c("PB1", "PB2")) 3L else if (nm %in% c("CB1", "CB2")) 2L else 0L
     ifelse(is.na(x), "", formatC(round(as.numeric(x), d), format = "f", digits = d))
   }
-  
+
   # Rend un data.frame en image PNG
   rendre_table_png <- function(df, path, titre = NULL, base_size = 9) {
-    if (!requireNamespace("gridExtra", quietly = TRUE) ||
-        !requireNamespace("grid", quietly = TRUE)) {
+    if (!requireNamespace("gridExtra", quietly = TRUE) || !requireNamespace("grid", quietly = TRUE)) {
       return(invisible(NULL))
     }
     th <- gridExtra::ttheme_minimal(
@@ -533,18 +473,15 @@ traiter_site <- function(SITE) {
       core = list(fg_params = list(hjust = 0, x = 0.05), bg_params = list(fill = "white", col = NA)),
       colhead = list(fg_params = list(fontface = "bold", hjust = 0, x = 0.05), bg_params = list(fill = "white", col = NA)))
     tg <- gridExtra::tableGrob(df, rows = NULL, theme = th)
-    grob <- if (!is.null(titre))
-      gridExtra::arrangeGrob(
-        tg,
-        top = grid::textGrob(titre, x = 0.01, hjust = 0, gp = grid::gpar(fontface = "bold", fontsize = base_size + 1)))
-    else tg
+    grob <- if (!is.null(titre)) gridExtra::arrangeGrob(tg, top = grid::textGrob(titre, x = 0.01, hjust = 0, gp = grid::gpar(fontface = "bold", fontsize = base_size + 1))) else tg
     ncar <- vapply(seq_len(ncol(df)), function(j) max(nchar(c(names(df)[j], as.character(df[[j]]))), na.rm = TRUE), integer(1))
     w_in <- sum(ncar) * (base_size / 72) * 0.62 + 0.30 * ncol(df) + 0.5
     h_in <- (nrow(df) + 1) * (base_size / 72) * 1.9 + (if (!is.null(titre)) 0.7 else 0.3)
     grDevices::png(path, width = w_in, height = h_in, units = "in", res = 200, bg = "white")
-    grid::grid.draw(grob); grDevices::dev.off()
+    grid::grid.draw(grob)
+    grDevices::dev.off()
   }
-  
+
   # Tableau 1 : phénométriques par année (+ moyenne / écart-type)
   t1 <- pheno[order(pheno$year), , drop = FALSE]
   corps <- cbind(as.character(t1$year), vapply(PHENO_NAMES, function(nm) .fmt_pheno(nm, t1[[nm]]), character(nrow(t1))))
@@ -556,18 +493,10 @@ traiter_site <- function(SITE) {
   rendre_table_png(
     disp1,
     file.path(DIR_SORTIE, sprintf("tableau1_phenometriques_%s.png", SITE)),
-    titre = sprintf("Tableau 1 - phenometriques MCD43A4 EVI2 (geometrique) par annee, %s", SITE))
-  
+    titre = sprintf("Tableau 1 : phénométriques MCD43A4 EVI2 (détection géométrique) par année, %s", SITE))
+
   champ <- faire_champions(cor_long, PHENO_NAMES) # meilleur corrélé par phénométrique
-  # readr::write_csv(champ, file.path(DIR_SORTIE, sprintf("champions_MCD43A4_%s.csv", SITE)), na = "")
-  # ok("champions (meilleur corrélé / phénométrique) -> champions_MCD43A4_%s.csv", SITE)
-  invisible(list(
-    site = SITE,
-    cor_long = cor_long,
-    tab1 = tab1,
-    champions = champ,
-    pheno_names = PHENO_NAMES,
-    clim_names = CLIM_NAMES))
+  invisible(list(site = SITE, cor_long = cor_long, tab1 = tab1, champions = champ, pheno_names = PHENO_NAMES, clim_names = CLIM_NAMES))
 }
 
 resultats <- list()
@@ -579,7 +508,7 @@ resultats <- resultats[!vapply(resultats, is.null, logical(1))]
 # 3. Comparaison inter-sites + ensemble
 if (length(resultats) >= 2L) {
   s1 <- names(resultats)[1] # pour les noms pheno/clim ; comparaison/figure bouclent sur tous les sites
-  
+
   # 3.1 convergence inter-sites : combien de sites partagent la variable motrice ?
   keepc <- c("pheno", "variable", "fenetre", "rho", "p_adj_BH", "signif")
   sites_c <- names(resultats)
@@ -593,27 +522,23 @@ if (length(resultats) >= 2L) {
     cmp[[paste0("rho_", s)]] <- ch$rho[idx]
     cmp[[paste0("signif_", s)]] <- ch$signif[idx]
   }
-  est_sig_v <- function(sg) !is.na(sg) &
-    !(sg %in% c("NS", ""))
+  est_sig_v <- function(sg) !is.na(sg) & !(sg %in% c("NS", ""))
   conv <- t(vapply(seq_len(nrow(cmp)), function(i) {
     vars <- vapply(sites_c, function(s) cmp[[paste0("variable_", s)]][i], character(1))
     sigs <- vapply(sites_c, function(s) cmp[[paste0("signif_", s)]][i], character(1))
     fens <- vapply(sites_c, function(s) cmp[[paste0("fenetre_", s)]][i], character(1))
-    ok_s <- est_sig_v(sigs) &
-      !is.na(vars)
-    vars_s <- vars[ok_s]; fens_s <- fens[ok_s]
+    ok_s <- est_sig_v(sigs) & !is.na(vars)
+    vars_s <- vars[ok_s]
+    fens_s <- fens[ok_s]
     n_sig <- length(vars_s)
-    if (n_sig == 0L)
-      return(c(var_conv = NA_character_, n_signif = "0", n_accord = "0", fen_commune = "FALSE", convergence = "aucun site"))
+    if (n_sig == 0L) return(c(var_conv = NA_character_, n_signif = "0", n_accord = "0", fen_commune = "FALSE", convergence = "aucun site"))
     tab <- sort(table(vars_s), decreasing = TRUE)
     var_dom <- names(tab)[1]
     n_acc <- as.integer(tab[1])
     fen_dom <- fens_s[vars_s == var_dom]
     fen_com <- n_acc >= 2L && length(unique(fen_dom)) == 1L
     lab <- if (n_sig == 1L) {
-      sprintf(
-        "un seul site (%s)",
-        ifelse(is.na(LIB_SITE[sites_c[ok_s][1]]), sites_c[ok_s][1], unname(LIB_SITE[sites_c[ok_s][1]])))
+      sprintf("un seul site (%s)", ifelse(is.na(LIB_SITE[sites_c[ok_s][1]]), sites_c[ok_s][1], unname(LIB_SITE[sites_c[ok_s][1]])))
     } else if (n_acc == n_sig) {
       sprintf("commun aux sites : %s (%d/%d sites%s)", lib_var1(var_dom), n_acc, n_sig, if (fen_com) ", même période" else "")
     } else if (n_acc >= 2L) {
@@ -621,20 +546,14 @@ if (length(resultats) >= 2L) {
     } else {
       "divergent (variables différentes)"
     }
-    c(
-      var_conv = var_dom,
-      n_signif = as.character(n_sig),
-      n_accord = as.character(n_acc),
-      fen_commune = as.character(fen_com), convergence = lab)
+    c(var_conv = var_dom, n_signif = as.character(n_sig), n_accord = as.character(n_acc), fen_commune = as.character(fen_com), convergence = lab)
   }, c(var_conv = "", n_signif = "", n_accord = "", fen_commune = "", convergence = "")))
   cmp$variable_convergente <- conv[, "var_conv"]
   cmp$n_sites_signif <- as.integer(conv[, "n_signif"])
   cmp$n_sites_accord <- as.integer(conv[, "n_accord"])
   cmp$fenetre_commune <- conv[, "fen_commune"] == "TRUE"
   cmp$convergence <- conv[, "convergence"]
-  # readr::write_csv(cmp, file.path(DIR_SORTIE, "comparaison_inter_sites_MCD43A4.csv"), na = "")
-  # ok("comparaison inter-sites (%d sites) -> comparaison_inter_sites_MCD43A4.csv", length(sites_c))
-  
+
   # 3.2 ensemble : empilement + z-score INTRA-SITE
   phen <- resultats[[s1]]$pheno_names
   clim <- resultats[[s1]]$clim_names
@@ -649,10 +568,9 @@ if (length(resultats) >= 2L) {
       dplyr::across(
         dplyr::all_of(zcols),
         ~ { s <- stats::sd(.x, na.rm = TRUE)
-        if (is.finite(s) && s > 0) (.x - mean(.x, na.rm = TRUE)) / s
-        else NA_real_ })) |>
+        if (is.finite(s) && s > 0) (.x - mean(.x, na.rm = TRUE)) / s else NA_real_ })) |>
     dplyr::ungroup()
-  
+
   cor_ensemble <- function(df, suffixe) { # Spearman pheno x climat + BH par phénométrique
     rr <- list()
     for (ph in phen) for (cl in clim) {
@@ -664,41 +582,27 @@ if (length(resultats) >= 2L) {
       if (stats::sd(x[kp]) == 0 || stats::sd(y[kp]) == 0) next
       ct <- suppressWarnings(stats::cor.test(x[kp], y[kp], method = "spearman", exact = FALSE))
       if (is.null(ct)) next
-      rr[[length(rr) + 1L]] <- data.frame(
-        pheno = ph,
-        bioclim = cl,
-        n = sum(kp),
-        rho = unname(ct$estimate),
-        p_value = ct$p.value,
-        stringsAsFactors = FALSE)
+      rr[[length(rr) + 1L]] <- data.frame(pheno = ph, bioclim = cl, n = sum(kp), rho = unname(ct$estimate), p_value = ct$p.value, stringsAsFactors = FALSE)
     }
     out <- dplyr::bind_rows(rr) |> dplyr::group_by(pheno) |>
       dplyr::mutate(p_adj_BH = stats::p.adjust(p_value, method = "BH")) |>
       dplyr::ungroup() |> dplyr::arrange(pheno, p_adj_BH)
-    # readr::write_csv(out, file.path(DIR_SORTIE, sprintf("ensemble_%s_correlations_MCD43A4.csv", suffixe)), na = "")
     out
   }
   cp_z <- cor_ensemble(ensemble_z, "zscore_intra")
-  
+
   champ_ensemble <- faire_champions(cp_z, phen) # champions sur l'ensemble z-score intra
-  # readr::write_csv(champ_ensemble, file.path(DIR_SORTIE, "champions_ensemble_zscore_intra_MCD43A4.csv"), na = "")
-  # ok("champions ensemble (z-score intra) -> champions_ensemble_zscore_intra_MCD43A4.csv")
-  
-  # 3.3 : tableau de synthèse rédactionnel : une ligne par phénométrique et site
-  # Champion (variable, fenêtre, rho, signif)
-    # + lecture directionnelle
-    # + régression retenue (R2 ajusté)
-    # + convergence inter-sites.
-  # Assemblé par relecture des CSV champions/régression/comparaison déjà ecrits -> tableau_resultats_MCD43A4.csv
+
+  # 3.3 Tableau de synthèse, une ligne par phénométrique et site : meilleur corrélé, sens de la relation et convergence entre sites
   {
     ord_ph <- c("SOS1", "POS1", "EOS1", "LOS1", "PB1", "CB1", "SOS2", "POS2", "PB2", "DLOS2", "CB2", "CBan")
     lab_ph <- c(
       SOS1 = "SOS1",
-      POS1 = "POS2",
-      EOS1 = "EOS2",
+      POS1 = "POS1",
+      EOS1 = "EOS1",
       SOS2 = "SOS2",
       POS2 = "POS2",
-      LOS1 = "LOS2",
+      LOS1 = "LOS1",
       DLOS2 = "DLOS2",
       PB1 = "PB1",
       PB2 = "PB2",
@@ -721,41 +625,37 @@ if (length(resultats) >= 2L) {
     site_lib <- c(LAFAGE = "La Fage", MERLE = "Merle")
     est_sig <- function(s) !(is.na(s) || s %in% c("NS", ""))
     cmp_t <- cmp
-    
+
     convergence <- function(ph) {
-      if (is.null(cmp_t) || is.null(cmp_t$convergence))
-        return(NA_character_)
+      if (is.null(cmp_t) || is.null(cmp_t$convergence)) return(NA_character_)
       r <- cmp_t$convergence[cmp_t$pheno == ph]
       if (length(r) == 0L) return("aucun site")
       r[1]
     }
     lecture_dir <- function(ph, vr, fen, rho) {
-      t <- typ_ph[[ph]]; rho <- as.numeric(rho)
+      t <- typ_ph[[ph]]
+      rho <- as.numeric(rho)
       if (t == "date") {
-        sens <- if (rho < 0) "avance"
-        else "recule"
+        sens <- if (rho < 0) "avance" else "recule"
       } else if (t == "duree") {
-        sens <- if (rho > 0) "s'allonge"
-        else "se raccourcit"
+        sens <- if (rho > 0) "s'allonge" else "se raccourcit"
       } else {
-        sens <- if (rho > 0) "augmente"
-        else "diminue"
+        sens <- if (rho > 0) "augmente" else "diminue"
       }
       sprintf("%s %s quand %s (%s) augmente", lab_ph[[ph]], sens, lib_var1(vr), lib_fen1(fen))
     }
-    
+
     ch_by <- list()
     for (sc in SITES) {
       ch_by[[sc]] <- resultats[[sc]]$champions
     }
-    
+
     lignes <- list()
     for (ph in ord_ph) {
       cv_ph <- convergence(ph)
       for (sc in SITES) {
         ch <- ch_by[[sc]]
-        cr <- if (!is.null(ch)) ch[ch$pheno == ph, , drop = FALSE]
-        else NULL
+        cr <- if (!is.null(ch)) ch[ch$pheno == ph, , drop = FALSE] else NULL
         ns <- is.null(cr) || !nrow(cr) || is.na(cr$variable[1]) || !est_sig(cr$signif[1])
         if (ns) {
           champ_s <- "NS"
@@ -796,9 +696,9 @@ if (length(resultats) >= 2L) {
     names(tab_res) <- ifelse(names(tab_res) %in% names(ENTETES_TAB), unname(ENTETES_TAB[names(tab_res)]), names(tab_res))
     readr::write_excel_csv2(tab_res, file.path(DIR_SORTIE, "tableau_resultats_MCD43A4.csv"), na = "")
   }
-  
-  FONT_FIG <- if (requireNamespace("systemfonts", quietly = TRUE) && "Arial" %in% systemfonts::system_fonts()$family) "Arial" else "sans"
-  
+
+  FONT_FIG <- "Arial"
+
   # 6. Datasat global + corrélation unifiées
   FEN_MOIS <- list(
     annuel=1:12,
@@ -828,25 +728,18 @@ if (length(resultats) >= 2L) {
     M12=12)
   FEN_LIB <- LIB_FEN
   etoi <- function(p)
-    if (is.na(p)) ""
-  else if (p < 0.001) "***"
-  else if (p < 0.01) "**"
-  else if (p < 0.05) "*"
-  else ""
+    if (is.na(p)) "" else if (p < 0.001) "***" else if (p < 0.01) "**" else if (p < 0.05) "*" else ""
   doy_mois <- function(d)
-    if (!is.finite(d)) NA_integer_
-  else findInterval(d, c(31,59,90,120,151,181,212,243,273,304,334)) + 1L
+    if (!is.finite(d)) NA_integer_ else findInterval(d, c(31,59,90,120,151,181,212,243,273,304,334)) + 1L
   parse_fen <- function(col) {
     b <- sub("_mean$", "", col)
     sub("^[^_]*_", "", b) }
   parse_var <- function(col) sub("_.*$", "", col)
   periode_metrique <- function(df) {
     bornes <- function(col) {
-      if (!(col %in% names(df)))
-        return(c(NA_integer_, NA_integer_))
+      if (!(col %in% names(df))) return(c(NA_integer_, NA_integer_))
       v <- df[[col]][is.finite(df[[col]])]
-      if (!length(v))
-        return(c(NA_integer_, NA_integer_))
+      if (!length(v)) return(c(NA_integer_, NA_integer_))
       c(doy_mois(min(v)), doy_mois(max(v)))
     }
     s1 <- bornes("SOS1")
@@ -855,9 +748,7 @@ if (length(resultats) >= 2L) {
     s2 <- bornes("SOS2")
     p2 <- bornes("POS2")
     span <- function(a, b)
-      if (is.na(a) || is.na(b)) integer(0)
-    else if (a <= b) a:b
-    else c(a:12, 1:b)
+      if (is.na(a) || is.na(b)) integer(0) else if (a <= b) a:b else c(a:12, 1:b)
     list(
       SOS1=span(s1[1],s1[2]),
       POS1=span(p1[1],p1[2]),
@@ -873,12 +764,12 @@ if (length(resultats) >= 2L) {
       CBan=1:12)
   }
   est_fortuit <- function(metrique, fen, per) { # TRUE si la metrique ne tombe pas dans la fenêtre
-    mm <- per[[metrique]]; moi <- FEN_MOIS[[fen]]
-    if (is.null(mm) || length(mm) == 0L || is.null(moi))
-      return(NA)
+    mm <- per[[metrique]]
+    moi <- FEN_MOIS[[fen]]
+    if (is.null(mm) || length(mm) == 0L || is.null(moi)) return(NA)
     length(intersect(mm, moi)) == 0L
   }
-  
+
   # 3.4 dataset global : ensemble reformaté
   lib2 <- c(LAFAGE = "La Fage", MERLE = "Merle")
   dg <- ensemble
@@ -888,7 +779,7 @@ if (length(resultats) >= 2L) {
     fn <- parse_fen(cln)
     vc <- parse_var(cln)
   vlab <- ifelse(is.na(VAR_FULL[vc]), vc, unname(VAR_FULL[vc]))
-  ren[cln] <- sprintf("%s - %s", vlab, ifelse(is.na(FEN_LIB[fn]), fn, unname(FEN_LIB[fn]))) }
+  ren[cln] <- sprintf("%s, %s", vlab, ifelse(is.na(FEN_LIB[fn]), fn, unname(FEN_LIB[fn]))) }
   names(dg)[match(names(ren), names(dg))] <- unname(ren)
   dg <- dg[, c("site", "year", intersect(phen, names(dg)), unname(ren)), drop = FALSE]
   names(dg)[1:2] <- c("Site", "Year")
@@ -897,35 +788,28 @@ if (length(resultats) >= 2L) {
   names(dg) <- ifelse(names(dg) %in% names(ENTETES_PH), unname(ENTETES_PH[names(dg)]), names(dg))
   names(dg)[names(dg) == "Year"] <- "Année"
   readr::write_excel_csv2(dg, file.path(DIR_SORTIE, "dataset_global_MCD43A4.csv"), na = "")
-  
+
   # 3.5 corrélation pheno et pheno
   PP_GARDE <- character(0)
   cor_pp <- function(df) {
     rr <- list()
-    for (i in seq_along(phen))
-      for (j in seq_along(phen))
+    for (i in seq_along(phen)) for (j in seq_along(phen))
         if (i < j) {
       if (!all(c(phen[i], phen[j]) %in% PP_GARDE)) next
       x <- df[[phen[i]]]
       y <- df[[phen[j]]]
-      kp <- is.finite(x) &
-        is.finite(y)
+      kp <- is.finite(x) & is.finite(y)
       if (sum(kp) < 10L || stats::sd(x[kp]) == 0 || stats::sd(y[kp]) == 0) next
       ct <- suppressWarnings(stats::cor.test(x[kp], y[kp], method = "spearman", exact = FALSE))
       if (is.null(ct)) next
-      rr[[length(rr) + 1L]] <- data.frame(
-        m1 = phen[i],
-        m2 = phen[j],
-        n = sum(kp),
-        rho = unname(ct$estimate),
-        p_value = ct$p.value,
-        stringsAsFactors = FALSE)
+      rr[[length(rr) + 1L]] <- data.frame(m1 = phen[i], m2 = phen[j], n = sum(kp), rho = unname(ct$estimate), p_value = ct$p.value, stringsAsFactors = FALSE)
     }
     if (length(rr) == 0L) return(NULL)
-    out <- dplyr::bind_rows(rr); out$p_adj_BH <- stats::p.adjust(out$p_value, method = "BH")
+    out <- dplyr::bind_rows(rr)
+    out$p_adj_BH <- stats::p.adjust(out$p_value, method = "BH")
     out
   }
-  
+
   # 3.6 CSV unique des 4 familles, significatives seulement
   lignes <- list()
   add_pc <- function(echelle, cl_long, per) {
@@ -933,7 +817,8 @@ if (length(resultats) >= 2L) {
     for (k in seq_len(nrow(cc))) {
       fn <- parse_fen(cc$bioclim[k])
       lignes[[length(lignes) + 1L]] <<- data.frame(
-        echelle = echelle, type = "pheno_climat",
+        echelle = echelle,
+        type = "pheno_climat",
         metrique_y = cc$pheno[k],
         variable_x = parse_var(cc$bioclim[k]),
         fenetre = ifelse(is.na(FEN_LIB[fn]), fn, unname(FEN_LIB[fn])),
@@ -947,9 +832,9 @@ if (length(resultats) >= 2L) {
   add_pp <- function(echelle, pp) {
     if (is.null(pp)) return(invisible())
     cc <- pp[!is.na(pp$p_adj_BH) & pp$p_adj_BH < 0.05, , drop = FALSE]
-    for (k in seq_len(nrow(cc)))
-      lignes[[length(lignes) + 1L]] <<- data.frame(
-        echelle = echelle, type = "pheno_pheno",
+    for (k in seq_len(nrow(cc))) lignes[[length(lignes) + 1L]] <<- data.frame(
+        echelle = echelle,
+        type = "pheno_pheno",
         metrique_y = cc$m1[k],
         variable_x = cc$m2[k],
         fenetre = NA_character_,
@@ -965,21 +850,14 @@ if (length(resultats) >= 2L) {
   add_pc("global", cp_z, periode_metrique(ensemble))
   add_pp("global", cor_pp(ensemble_z))
   cor_tout <- dplyr::bind_rows(lignes)
-  if (nrow(cor_tout) > 0L) cor_tout <- cor_tout[order(
-    cor_tout$echelle,
-    cor_tout$type,
-    cor_tout$metrique_y,
-    -abs(cor_tout$rho)), , drop = FALSE]
+  if (nrow(cor_tout) > 0L) cor_tout <- cor_tout[order(cor_tout$echelle, cor_tout$type, cor_tout$metrique_y, -abs(cor_tout$rho)), , drop = FALSE]
   if (nrow(cor_tout) > 0L) {
     map_ech <- c(LAFAGE = "La Fage", MERLE = "Merle", global = "Ensemble des deux sites")
     cor_tout$echelle <- ifelse(cor_tout$echelle %in% names(map_ech), unname(map_ech[cor_tout$echelle]), cor_tout$echelle)
     est_pp <- cor_tout$type == "pheno_pheno"
     cor_tout$type <- ifelse(est_pp, "Phéno-phéno", "Phéno-climat")
     cor_tout$metrique_y <- vapply(cor_tout$metrique_y, lib_pheno1, character(1))
-    cor_tout$variable_x <- ifelse(
-      est_pp,
-      vapply(cor_tout$variable_x, lib_pheno1, character(1)),
-      vapply(cor_tout$variable_x, lib_var1, character(1)))
+    cor_tout$variable_x <- ifelse(est_pp, vapply(cor_tout$variable_x, lib_pheno1, character(1)), vapply(cor_tout$variable_x, lib_var1, character(1)))
   }
   ENTETES_COR <- c(
     echelle = "Échelle (site ou ensemble)",
@@ -993,55 +871,42 @@ if (length(resultats) >= 2L) {
     fortuit = "Hors fenêtre phénologique (fortuit)")
   names(cor_tout) <- ifelse(names(cor_tout) %in% names(ENTETES_COR), unname(ENTETES_COR[names(cor_tout)]), names(cor_tout))
   readr::write_excel_csv2(cor_tout, file.path(DIR_SORTIE, "resultats_correlations_MCD43A4.csv"), na = "")
-  
+
   # 3.7 matrices pheno x pheno (rho) : par site + globale
   ecrire_matrice <- function(pp, echelle) {
     M <- matrix(NA_real_, length(phen), length(phen), dimnames = list(phen, phen))
-    if (!is.null(pp))
-      for (k in seq_len(nrow(pp))) {
+    if (!is.null(pp)) for (k in seq_len(nrow(pp))) {
         M[pp$m1[k], pp$m2[k]] <- pp$rho[k]
         M[pp$m2[k], pp$m1[k]] <- pp$rho[k] }
     diag(M) <- 1
     df <- data.frame(metrique = phen, round(M, 3), check.names = FALSE)
-    # readr::write_csv(df, file.path(DIR_SORTIE, sprintf("matrice_pheno_pheno_%s_MCD43A4.csv", échelle)), na = "")
   }
   for (sx in names(resultats)) ecrire_matrice(cor_pp(resultats[[sx]]$tab1), sx)
   ecrire_matrice(cor_pp(ensemble_z), "global")
-  
-  # 7. Figures par corrélation significatives non fortuites
-    # difference de pente Fage vs Merle :
-      # test de Welch sur les pentes de deux régressions lm(y ~ x)
-      # separees par site (variances résiduelles inégales autorisees).
-      # t = (b_F - b_M) / sqrt(se_F^2 + se_M^2), ddl Welch-Satterthwaite.
-      # Remplace l'interaction x:site (qui supposait une variance commune aux deux sites).
-      # Renvoie la p brute, affichée en etoiles dans la colonne Pentes diff.
+
+  # 7. Figures des corrélations significatives non fortuites ; différence de pente entre sites par test de Welch sur deux régressions séparées, t = (bF - bM) / racine(seF² + seM²)
   pente_diff <- function(ph, vr) {
-    if (!(ph %in% names(ensemble)) || !(vr %in% names(ensemble)))
-      return(NA_real_)
+    if (!(ph %in% names(ensemble)) || !(vr %in% names(ensemble))) return(NA_real_)
     d <- ensemble[is.finite(ensemble[[ph]]) & is.finite(ensemble[[vr]]), c(ph, vr, "site"), drop = FALSE]
     names(d) <- c("y", "x", "site")
     fa <- d[d$site == "LAFAGE", ]
     me <- d[d$site == "MERLE", ]
-    if (nrow(fa) < 4L || nrow(me) < 4L)
-      return(NA_real_)
+    if (nrow(fa) < 4L || nrow(me) < 4L) return(NA_real_)
     ca <- stats::coef(summary(stats::lm(y ~ x, data = fa)))
     cb <- stats::coef(summary(stats::lm(y ~ x, data = me)))
-    if (is.null(ca) || is.null(cb) || !("x" %in% rownames(ca)) || !("x" %in% rownames(cb)))
-      return(NA_real_)
+    if (is.null(ca) || is.null(cb) || !("x" %in% rownames(ca)) || !("x" %in% rownames(cb))) return(NA_real_)
     ba <- ca["x", "Estimate"]
     sa <- ca["x", "Std. Error"]
     bb <- cb["x", "Estimate"]
     sb <- cb["x", "Std. Error"]
     den <- sqrt(sa^2 + sb^2)
-    if (!is.finite(den) || den == 0)
-      return(NA_real_)
+    if (!is.finite(den) || den == 0) return(NA_real_)
     tval <- (ba - bb) / den
     dff <- (sa^2 + sb^2)^2 / (sa^4 / (nrow(fa) - 2) + sb^4 / (nrow(me) - 2))
-    if (!is.finite(dff) || dff <= 0)
-      return(NA_real_)
+    if (!is.finite(dff) || dff <= 0) return(NA_real_)
     2 * stats::pt(-abs(tval), dff)
   }
-  
+
   if (requireNamespace("patchwork", quietly = TRUE)) {
     DIR_FIG <- file.path(DIR_SORTIE, "figures_correlations")
     dir.create(DIR_FIG, showWarnings = FALSE)
@@ -1052,7 +917,7 @@ if (length(resultats) >= 2L) {
     # Titres qui donnent le résultat, pour les figures reprises dans le README (clé : phénométrique|variable climatique)
     TITRES_RESULTAT <- c("SOS1|T_M3_mean" = "Le printemps démarre plus tôt quand mars est plus chaud") # à adapter : libellés (doublon de LIB_SITE l. 204)
     pp_glob <- cor_pp(ensemble_z)
-    # p ajustees BH par site (pheno x climat ET pheno x pheno) -> etoiles par site dans le sous-titre
+    # p ajustées BH par site (phénologie et climat, phénologie entre elles), en étoiles dans le sous-titre
     PSITE <- lapply(resultats, function(R) {
       cl <- R$cor_long
       pp <- cor_pp(R$tab1)
@@ -1072,15 +937,12 @@ if (length(resultats) >= 2L) {
       m <- PSITE[[sx]]
       p <- m[[paste(a, b)]]
       if (is.null(p)) p <- m[[paste(b, a)]]
-      if (is.null(p) || is.na(p)) ""
-      else etoi(p) }
+      if (is.null(p) || is.na(p)) "" else etoi(p) }
     fig_inset <- function(xcol, ycol, xlab, ylab, rho_g, eg, fichier) {
-      if (!(xcol %in% names(ensemble)) || !(ycol %in% names(ensemble)))
-        return(invisible())
+      if (!(xcol %in% names(ensemble)) || !(ycol %in% names(ensemble))) return(invisible())
       d <- ensemble[is.finite(ensemble[[xcol]]) & is.finite(ensemble[[ycol]]), c(xcol, ycol, "site"), drop = FALSE]
       names(d) <- c("x", "y", "site")
-      if (nrow(d) < 6L)
-        return(invisible())
+      if (nrow(d) < 6L) return(invisible())
       ylab <- lib_axe(ycol)
       xlab <- lib_axe(xcol)
       rho_brut <- suppressWarnings(stats::cor(d$x, d$y, method = "spearman", use = "complete.obs"))
@@ -1095,34 +957,28 @@ if (length(resultats) >= 2L) {
           c(-ey, ey)
         rho_site <- vapply(names(COL_SITE), function(sx) {
           z <- d[d$site == sx, , drop = FALSE]
-          if (nrow(z) >= 6L) suppressWarnings(stats::cor(z$x, z$y, method = "spearman", use = "complete.obs"))
-          else NA_real_ }, numeric(1))
+          if (nrow(z) >= 6L) suppressWarnings(stats::cor(z$x, z$y, method = "spearman", use = "complete.obs")) else NA_real_ }, numeric(1))
         st_site <- vapply(names(rho_site), function(sx) etoi_site(sx, xcol, ycol), character(1))
         fmt_rho <- function(r, st) trimws(sprintf("rho = %s %s", formatC(r, format = "f", digits = 2, decimal.mark = ","), st))
         welch_pertinent <- any(nzchar(st_site)) # Welch seulement si >= 1 site significatif
-        pw <- if (welch_pertinent) pente_diff(ycol, xcol)
-        else NA_real_
-        lig_welch <- if (!welch_pertinent) ""
-        else if (is.na(pw)) "Différence de pente (Welch) : indisponible."
-        else trimws(sprintf("différence de pente entre sites (Welch) : p = %s %s", formatC(pw, format = "f", digits = 3, decimal.mark = ","), etoi(pw)))
-        SUB_BR <- if (HAS_GGTEXT) "<br>"
-        else "\n"
+        pw <- if (welch_pertinent) pente_diff(ycol, xcol) else NA_real_
+        lig_welch <- if (!welch_pertinent) "" else if (is.na(pw)) "Différence de pente (Welch) : indisponible." else trimws(sprintf("différence de pente entre sites (Welch) : p = %s %s", formatC(pw, format = "f", digits = 3, decimal.mark = ","), etoi(pw)))
+        SUB_BR <- if (HAS_GGTEXT) "<br>" else "\n"
         sub_lignes <- c(
           sprintf("Deux sites réunis, centrés-réduits par site : %s ; %s seule : %s ; %s seul : %s", fmt_rho(rho_g, eg), LAB_SITE[["LAFAGE"]], fmt_rho(rho_site[["LAFAGE"]], st_site[["LAFAGE"]]), LAB_SITE[["MERLE"]], fmt_rho(rho_site[["MERLE"]], st_site[["MERLE"]])),
           lig_welch)
         sub_lignes <- sub_lignes[nzchar(sub_lignes)] # retiré la ligne Welch si non pertinente
         sub_txt <- paste(sub_lignes, collapse = SUB_BR) # chaque rho + le Welch sur sa propre ligne
-        dyc <- desc_correle(ycol); dxc <- desc_correle(xcol)
+        dyc <- desc_correle(ycol)
+        dxc <- desc_correle(xcol)
         cap <- paste(paste(strwrap(dyc[["long"]], width = 135), collapse = "\n"), paste(strwrap(dxc[["long"]], width = 135), collapse = "\n"), "Corrélations de Spearman, p ajustées par Benjamini-Hochberg : * p < 0,05 ; ** p < 0,01 ; *** p < 0,001.", sep = "\n")
         cle_titre <- paste(ycol, xcol, sep = "|")
         titre_fig <- if (cle_titre %in% names(TITRES_RESULTAT)) TITRES_RESULTAT[[cle_titre]] else sprintf("%s selon %s", ylab, xlab)
         fit_c <- stats::lm(y ~ x + site, data = d)
         sites_sig <- names(st_site)[!is.na(st_site) & nzchar(st_site)] # sites a corrélation significative
         d_sig <- d[d$site %in% sites_sig, , drop = FALSE]
-        couche_site <- if (nrow(d_sig)) ggplot2::geom_smooth(data = d_sig, ggplot2::aes(group = site), method = "lm", se = FALSE, formula = y ~ x, linewidth = 0.7)
-        else NULL
-        couche_commune <- if (nzchar(eg) && !is.null(fit_c) && !is.na(coef(fit_c)["x"])) ggplot2::geom_abline(intercept = mean(d$y) - coef(fit_c)[["x"]] * mean(d$x), slope = coef(fit_c)[["x"]], color = "grey15", linewidth = 1.1, alpha = 0.55)
-        else NULL
+        couche_site <- if (nrow(d_sig)) ggplot2::geom_smooth(data = d_sig, ggplot2::aes(group = site), method = "lm", se = FALSE, formula = y ~ x, linewidth = 0.7) else NULL
+        couche_commune <- if (nzchar(eg) && !is.null(fit_c) && !is.na(coef(fit_c)["x"])) ggplot2::geom_abline(intercept = mean(d$y) - coef(fit_c)[["x"]] * mean(d$x), slope = coef(fit_c)[["x"]], color = "grey15", linewidth = 1.1, alpha = 0.55) else NULL
         g <- ggplot2::ggplot(d, ggplot2::aes(x, y, color = site)) +
           ggplot2::geom_point(size = 1.8, alpha = 0.7) +
           couche_commune +
@@ -1147,7 +1003,7 @@ if (length(resultats) >= 2L) {
             plot.subtitle = elem_sous_titre(9, "grey35"),
             plot.caption = ggplot2::element_text(size = 7.5, color = "grey45", hjust = 0),
             plot.background = ggplot2::element_rect(fill = "white", colour = NA))
-        suppressWarnings(ggplot2::ggsave(fichier, g, width = 8, height = 6.0, dpi = 300, bg = "white"))
+        ggplot2::ggsave(fichier, g, width = 8, height = 6.0, dpi = 300, bg = "white")
         return(invisible())
       }
       g <- ggplot2::ggplot(d, ggplot2::aes(x, y, color = site)) +
@@ -1163,8 +1019,7 @@ if (length(resultats) >= 2L) {
           plot.title = ggplot2::element_text(face = "bold"),
           plot.subtitle = elem_sous_titre(8, "grey30"),
           panel.grid.minor = ggplot2::element_blank())
-      # callout le long de la droite ensemble : chaque encart est ancre au point de la droite globale correspondant a la moyenne y du site (site au y le plus eleve -> bande haute
-      # l'autre -> bande basse), relie par un trait pointille.
+      # Encart de chaque site accroché à la droite commune, à la moyenne y du site : bande haute pour le site le plus haut, trait pointillé
       sites_ok <- Filter(function(sx) sum(d$site == sx & is.finite(d$x) & is.finite(d$y)) >= 6L, names(COL_SITE))
       if (length(sites_ok)) {
         fit <- stats::lm(y ~ x, data = d)
@@ -1188,21 +1043,15 @@ if (length(resultats) >= 2L) {
           sx <- sites_ord[ii]
           ds <- d[d$site == sx, , drop = FALSE]
           my <- mean(ds$y, na.rm = TRUE)
-          x1 <- if (is.finite(b0) && b0 != 0) (my - a0) / b0
-          else stats::median(ds$x, na.rm = TRUE)
+          x1 <- if (is.finite(b0) && b0 != 0) (my - a0) / b0 else stats::median(ds$x, na.rm = TRUE)
           if (!is.finite(x1)) x1 <- stats::median(ds$x, na.rm = TRUE)
           x1 <- min(max(x1, xr0[1]), xr0[2])
           cx <- npcx(x1)
           left <- min(max(cx - wenc / 2, 0.02), 0.98 - wenc)
-          upper <- (ii == 1L); bottom <- if (upper) 0.66
-          else 0.05
-          anchy <- if (upper) bottom
-          else (bottom + henc)
-          placements[[ii]] <- list(
-            sx = sx,
-            ds = ds,
-            po = c(left, bottom, left + wenc, bottom + henc),
-            seg = c(datx(left + wenc / 2), daty(anchy), x1, my))
+          upper <- (ii == 1L)
+          bottom <- if (upper) 0.66 else 0.05
+          anchy <- if (upper) bottom else (bottom + henc)
+          placements[[ii]] <- list(sx = sx, ds = ds, po = c(left, bottom, left + wenc, bottom + henc), seg = c(datx(left + wenc / 2), daty(anchy), x1, my))
         }
         for (pl in placements) {
           g <- g +
@@ -1217,7 +1066,8 @@ if (length(resultats) >= 2L) {
               linetype = "dashed")
         }
         for (pl in placements) {
-          ds <- pl$ds; sx <- pl$sx
+          ds <- pl$ds
+          sx <- pl$sx
           rs <- suppressWarnings(stats::cor(ds$x, ds$y, method = "spearman", use = "complete.obs"))
           pin <- ggplot2::ggplot(ds, ggplot2::aes(x, y)) +
             ggplot2::geom_point(color = COL_SITE[[sx]], size = 1.1, alpha = 0.9) +
@@ -1235,7 +1085,7 @@ if (length(resultats) >= 2L) {
           g <- g + patchwork::inset_element(pin, left = pl$po[1], bottom = pl$po[2], right = pl$po[3], top = pl$po[4])
         }
       }
-      suppressWarnings(ggplot2::ggsave(fichier, g, width = 7, height = 6, dpi = 300, bg = "white"))
+      ggplot2::ggsave(fichier, g, width = 7, height = 6, dpi = 300, bg = "white")
     }
     faits <- character(0)
     tracer_pc <- function(cl_long, per) {
@@ -1243,62 +1093,42 @@ if (length(resultats) >= 2L) {
       for (k in seq_len(nrow(cc))) {
         fn <- parse_fen(cc$bioclim[k])
         if (!identical(est_fortuit(cc$pheno[k], fn, per), FALSE)) next
-        key <- paste("pc", cc$pheno[k], cc$bioclim[k]); if (key %in% faits) next
+        key <- paste("pc", cc$pheno[k], cc$bioclim[k])
+        if (key %in% faits) next
         faits[[length(faits)+1L]] <<- key
         gk <- cp_z[cp_z$pheno == cc$pheno[k] & cp_z$bioclim == cc$bioclim[k], , drop = FALSE]
-        rg <- if (nrow(gk)) gk$rho[1]
-        else cc$rho[k]
-        eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1])
-        else etoi(cc$p_adj_BH[k])
+        rg <- if (nrow(gk)) gk$rho[1] else cc$rho[k]
+        eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1]) else etoi(cc$p_adj_BH[k])
         xlab <- lib_clim_full(cc$bioclim[k])
         ylab <- lib_pheno1(cc$pheno[k])
-        fig_inset(
-          cc$bioclim[k],
-          cc$pheno[k],
-          xlab,
-          ylab,
-          rg,
-          eg,
-          file.path(DIR_FIG, sprintf("%s__%s.png", cc$pheno[k], sub("_mean$", "", cc$bioclim[k]))))
+        fig_inset(cc$bioclim[k], cc$pheno[k], xlab, ylab, rg, eg, file.path(DIR_FIG, sprintf("%s__%s.png", cc$pheno[k], sub("_mean$", "", cc$bioclim[k]))))
       }
     }
     tracer_pp <- function(pp) {
-      if (is.null(pp))
-        return(invisible())
+      if (is.null(pp)) return(invisible())
       cc <- pp[!is.na(pp$p_adj_BH) & pp$p_adj_BH < 0.05, , drop = FALSE]
       for (k in seq_len(nrow(cc))) {
         key <- paste("pp", cc$m1[k], cc$m2[k])
         if (key %in% faits) next
         faits[[length(faits)+1L]] <<- key
         gk <- pp_glob[pp_glob$m1 == cc$m1[k] & pp_glob$m2 == cc$m2[k], , drop = FALSE]
-        rg <- if (nrow(gk)) gk$rho[1]
-        else cc$rho[k]
-        eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1])
-        else etoi(cc$p_adj_BH[k])
-        fig_inset(
-          cc$m2[k],
-          cc$m1[k],
-          lib_pheno1(cc$m2[k]),
-          lib_pheno1(cc$m1[k]),
-          rg,
-          eg,
-          file.path(DIR_FIG, sprintf("%s__%s.png", cc$m1[k], cc$m2[k])))
+        rg <- if (nrow(gk)) gk$rho[1] else cc$rho[k]
+        eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1]) else etoi(cc$p_adj_BH[k])
+        fig_inset(cc$m2[k], cc$m1[k], lib_pheno1(cc$m2[k]), lib_pheno1(cc$m1[k]), rg, eg, file.path(DIR_FIG, sprintf("%s__%s.png", cc$m1[k], cc$m2[k])))
       }
     }
-    tracer_pc(cp_z, periode_metrique(ensemble)); tracer_pp(pp_glob)
-    
-    # 8. Significatif à un site mais pas à l'ensemble :
-      # pour chaque site : associations significatives au site (p_adj_BH < 0.05) ET non significatives a l'ensemble z-score, non fortuites. Dossier sépare.
+    tracer_pc(cp_z, periode_metrique(ensemble))
+    tracer_pp(pp_glob)
+
+    # 8. Associations significatives à un site (p_adj_BH < 0,05) mais pas sur l'ensemble centré-réduit, hors fortuites, dans un dossier à part
     faits_s <- character(0)
     liste_s <- list()
     pe_pc <- function(ph, cl) {
       g <- cp_z[cp_z$pheno == ph & cp_z$bioclim == cl, , drop = FALSE]
-      if (nrow(g)) g$p_adj_BH[1]
-      else NA_real_ }
+      if (nrow(g)) g$p_adj_BH[1] else NA_real_ }
     pe_pp <- function(m1, m2) {
       g <- pp_glob[pp_glob$m1 == m1 & pp_glob$m2 == m2, , drop = FALSE]
-      if (nrow(g)) g$p_adj_BH[1]
-      else NA_real_ }
+      if (nrow(g)) g$p_adj_BH[1] else NA_real_ }
     sig_ens <- function(p) (!is.na(p) && p < 0.05)
     tracer_pc_s <- function(cl_long, per, scope) {
       cc <- cl_long[!is.na(cl_long$p_adj_BH) & cl_long$p_adj_BH < 0.05, , drop = FALSE] # significatif au site
@@ -1311,10 +1141,8 @@ if (length(resultats) >= 2L) {
         if (key %in% faits_s) next
         faits_s[[length(faits_s)+1L]] <<- key
         gk <- cp_z[cp_z$pheno == cc$pheno[k] & cp_z$bioclim == cc$bioclim[k], , drop = FALSE]
-        rg <- if (nrow(gk)) gk$rho[1]
-        else cc$rho[k]
-        eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1])
-        else etoi(cc$p_adj_BH[k])
+        rg <- if (nrow(gk)) gk$rho[1] else cc$rho[k]
+        eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1]) else etoi(cc$p_adj_BH[k])
         liste_s[[length(liste_s)+1L]] <<- data.frame(
           site = scope,
           type = "pheno_climat",
@@ -1328,14 +1156,7 @@ if (length(resultats) >= 2L) {
           stringsAsFactors = FALSE)
         xlab <- lib_clim_full(cc$bioclim[k])
         ylab <- lib_pheno1(cc$pheno[k])
-        fig_inset(
-          cc$bioclim[k],
-          cc$pheno[k],
-          xlab,
-          ylab,
-          rg,
-          eg,
-          file.path(DIR_FIG, sprintf("%s__%s.png", cc$pheno[k], sub("_mean$", "", cc$bioclim[k]))))
+        fig_inset(cc$bioclim[k], cc$pheno[k], xlab, ylab, rg, eg, file.path(DIR_FIG, sprintf("%s__%s.png", cc$pheno[k], sub("_mean$", "", cc$bioclim[k]))))
       }
     }
     tracer_pp_s <- function(pp, scope) {
@@ -1348,9 +1169,8 @@ if (length(resultats) >= 2L) {
         if (key %in% faits_s) next
         faits_s[[length(faits_s)+1L]] <<- key
         gk <- pp_glob[pp_glob$m1 == cc$m1[k] & pp_glob$m2 == cc$m2[k], , drop = FALSE]
-        rg <- if (nrow(gk)) gk$rho[1]
-        else cc$rho[k]; eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1])
-        else etoi(cc$p_adj_BH[k])
+        rg <- if (nrow(gk)) gk$rho[1] else cc$rho[k]
+        eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1]) else etoi(cc$p_adj_BH[k])
         liste_s[[length(liste_s)+1L]] <<- data.frame(
           site = scope,
           type = "pheno_pheno",
@@ -1362,14 +1182,7 @@ if (length(resultats) >= 2L) {
           rho_ensemble = round(rg, 3),
           p_adj_ensemble = round(pe, 3),
           stringsAsFactors = FALSE)
-        fig_inset(
-          cc$m2[k],
-          cc$m1[k],
-          lib_pheno1(cc$m2[k]),
-          lib_pheno1(cc$m1[k]),
-          rg,
-          eg,
-          file.path(DIR_FIG, sprintf("%s__%s.png", cc$m1[k], cc$m2[k])))
+        fig_inset(cc$m2[k], cc$m1[k], lib_pheno1(cc$m2[k]), lib_pheno1(cc$m1[k]), rg, eg, file.path(DIR_FIG, sprintf("%s__%s.png", cc$m1[k], cc$m2[k])))
       }
     }
     for (sx in names(resultats)) {
@@ -1378,14 +1191,10 @@ if (length(resultats) >= 2L) {
     if (length(liste_s)) {
       tab_s <- dplyr::bind_rows(liste_s)
       tab_s <- tab_s[order(tab_s$metrique_y, -abs(tab_s$rho_site)), , drop = FALSE]
-      # readr::write_csv(tab_s, file.path(DIR_SORTIE, "signif_site_pas_ensemble_liste.csv"), na = "")
-      # ok("§8 liste -> signif_site_pas_ensemble_liste.csv (%d lignes)", nrow(tab_s))
     }
   }
-  
-  # 9. Tableau comparatif : phénométrique et variable corrélée
-    # rho + etoiles BH par échelle (Fage+Merle / Fage / Merle). Groupe par phénométrique,
-    # code affiche une fois par bloc ; une ligne par correlate significatif (>=1 échelle).
+
+  # 9. Tableau comparatif : rho et étoiles BH par échelle (deux sites, Fage, Merle), une ligne par corrélé significatif à au moins une échelle
   ORD_PH9 <- c("SOS1", "POS1", "EOS1", "LOS1", "PB1", "CB1", "SOS2", "POS2", "PB2", "DLOS2", "CB2", "CBan")
   ech_tidy <- function(cl, pp) {
     L <- list()
@@ -1397,18 +1206,14 @@ if (length(resultats) >= 2L) {
   e_laf <- ech_tidy(resultats[["LAFAGE"]]$cor_long, cor_pp(resultats[["LAFAGE"]]$tab1))
   e_mer <- ech_tidy(resultats[["MERLE"]]$cor_long, cor_pp(resultats[["MERLE"]]$tab1))
   p_of <- function(ech, ph, vr) {
-    if (is.null(ech))
-      return(NA_real_)
+    if (is.null(ech)) return(NA_real_)
     r <- ech$p[ech$ph == ph & ech$var == vr]
-    if (length(r)) r[1]
-    else NA_real_ }
+    if (length(r)) r[1] else NA_real_ }
   cell_of <- function(ech, ph, vr) {
-    if (is.null(ech))
-      return("")
+    if (is.null(ech)) return("")
     i <- which(ech$ph == ph & ech$var == vr)
-    if (!length(i)) ""
-    else trimws(sprintf("%+.2f %s", ech$rho[i[1]], etoi(ech$p[i[1]]))) }
-  GARDER_FV <- c(
+    if (!length(i)) "" else trimws(sprintf("%+.2f %s", ech$rho[i[1]], etoi(ech$p[i[1]]))) }
+  GARDER <- c(
     "SOS1|T-T1",
     "SOS1|T-M3",
     "POS1|P-T2",
@@ -1428,7 +1233,7 @@ if (length(resultats) >= 2L) {
     "PB2|SWI-M9",
     "CB2|SWI-M9",
     "CBan|IA-annuel")
-  RETIRER_FV <- c(
+  RETIRER <- c(
     "POS1|SWI-M8",
     "POS1|SWI-annuel",
     "PB1|SWI-T3",
@@ -1441,16 +1246,13 @@ if (length(resultats) >= 2L) {
     "DLOS2|IAh-T4",
     "DLOS2|IAh-S2",
     "DLOS2|IAh-B5")
-  verdict_fv <- function(ph, court) {
+  verdict <- function(ph, court) {
     k <- paste(ph, court, sep = "|")
-    if (k %in% GARDER_FV) "à garder"
-    else if (k %in% RETIRER_FV) "à retirer"
-    else ""
+    if (k %in% GARDER) "à garder" else if (k %in% RETIRER) "à retirer" else ""
   }
   fmt_pdiff <- function(ph, vr) {
     p <- pente_diff(ph, vr)
-    if (is.na(p)) ""
-    else trimws(sprintf("%.3f %s", p, etoi(p))) } # cellule : p de Welch + etoile
+    if (is.na(p)) "" else trimws(sprintf("%.3f %s", p, etoi(p))) } # cellule : p de Welch + etoile
   sig_site <- function(ph, vr) {
     pa <- p_of(e_laf, ph, vr)
     pb <- p_of(e_mer, ph, vr)
@@ -1459,8 +1261,7 @@ if (length(resultats) >= 2L) {
   for (ph in ORD_PH9) {
     rel_det <- {
       fo <- PHENO_FORMULE[ph]
-      if (is.na(fo)) pheno_nom(ph)
-      else sprintf("%s = %s", pheno_nom(ph), unname(fo)) }
+      if (is.na(fo)) pheno_nom(ph) else sprintf("%s = %s", pheno_nom(ph), unname(fo)) }
     cands <- unique(c(
       if (!is.null(e_glob)) e_glob$var[e_glob$ph == ph & !is.na(e_glob$p) & e_glob$p < 0.05],
       if (!is.null(e_laf)) e_laf$var[e_laf$ph == ph & !is.na(e_laf$p) & e_laf$p < 0.05],
@@ -1472,33 +1273,30 @@ if (length(resultats) >= 2L) {
         Variable = "",
         `Variable détaillée` = "",
         `Fage et Merle` = "",
-        Fage = "", Merle = "",
+        Fage = "",
+        Merle = "",
         `Pentes diff.` = "",
-        `Verdict (FV)` = "",
+        `Verdict` = "",
         check.names = FALSE,
         stringsAsFactors = FALSE)
       next
     }
     cands <- cands[order(vapply(cands, function(v) {
       pv <- p_of(e_glob, ph, v)
-      if (is.na(pv)) 1
-      else pv }, numeric(1)))]
+      if (is.na(pv)) 1 else pv }, numeric(1)))]
     for (k in seq_along(cands)) {
       vr <- cands[k]
       dc <- desc_correle(vr)
       lignes9[[length(lignes9) + 1L]] <- data.frame(
-        Relation = if (k == 1L) ph
-        else "",
-        `Relation détaillée` = if (k == 1L) rel_det
-        else "",
+        Relation = if (k == 1L) ph else "",
+        `Relation détaillée` = if (k == 1L) rel_det else "",
         Variable = unname(dc[["court"]]),
         `Variable détaillée` = unname(dc[["long"]]),
         `Fage et Merle` = cell_of(e_glob, ph, vr),
         Fage = cell_of(e_laf, ph, vr),
         Merle = cell_of(e_mer, ph, vr),
-        `Pentes diff.` = if (sig_site(ph, vr)) fmt_pdiff(ph, vr)
-        else "",
-        `Verdict (FV)` = verdict_fv(ph, unname(dc[["court"]])),
+        `Pentes diff.` = if (sig_site(ph, vr)) fmt_pdiff(ph, vr) else "",
+        `Verdict` = verdict(ph, unname(dc[["court"]])),
         check.names = FALSE, stringsAsFactors = FALSE)
     }
   }
@@ -1508,25 +1306,22 @@ if (length(resultats) >= 2L) {
   }
 
   if (requireNamespace("patchwork", quietly = TRUE) && exists("fig_inset")) {
-    DIR_ROSE <- file.path(DIR_SORTIE, "figures_rose_FV")
+    DIR_ROSE <- file.path(DIR_SORTIE, "figures_rose")
     dir.create(DIR_ROSE, showWarnings = FALSE)
     unlink(list.files(DIR_ROSE, pattern = "\\.png$", full.names = TRUE))
     CODE2COL <- stats::setNames(clim, vapply(clim, function(cc) unname(desc_correle(cc)[["court"]]), character(1)))
     n_rose <- 0L
-    for (key in GARDER_FV) {
+    for (key in GARDER) {
       kk <- strsplit(key, "|", fixed = TRUE)[[1]]
       ph <- kk[1]
       court <- kk[2]
-      vr <- if (court %in% names(CODE2COL)) CODE2COL[[court]]
-      else NA_character_
+      vr <- if (court %in% names(CODE2COL)) CODE2COL[[court]] else NA_character_
       if (is.na(vr) || !(ph %in% names(ensemble)) || !(vr %in% names(ensemble))) {
         next
       }
       gk <- cp_z[cp_z$pheno == ph & cp_z$bioclim == vr, , drop = FALSE] # rho z-score intra (tendance commune)
-      rg <- if (nrow(gk)) gk$rho[1]
-      else suppressWarnings(stats::cor(ensemble[[vr]], ensemble[[ph]], method = "spearman", use = "complete.obs"))
-      eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1])
-      else ""
+      rg <- if (nrow(gk)) gk$rho[1] else suppressWarnings(stats::cor(ensemble[[vr]], ensemble[[ph]], method = "spearman", use = "complete.obs"))
+      eg <- if (nrow(gk)) etoi(gk$p_adj_BH[1]) else ""
       fig_inset(
         vr,
         ph,
@@ -1539,7 +1334,7 @@ if (length(resultats) >= 2L) {
       n_rose <- n_rose + 1L
     }
   }
-  
+
   # 10. Evolution retrospective sur 25 ans :
   if (requireNamespace("ggplot2", quietly = TRUE)) {
     DIR_RETRO <- file.path(DIR_SORTIE, "figures_retrospective")
@@ -1548,33 +1343,22 @@ if (length(resultats) >= 2L) {
     COL_TEND <- "grey40"
     COL_SITE_RETRO <- c(LAFAGE = "#0072B2", MERLE = "#D55E00")
     etoile_t <- function(p)
-      if (!is.finite(p)) ""
-    else if (p < 0.001) "***"
-    else if (p < 0.01) "**"
-    else if (p < 0.05) "*"
-    else ""
+      if (!is.finite(p)) "" else if (p < 0.001) "***" else if (p < 0.01) "**" else if (p < 0.05) "*" else ""
     UNITE_CLIM <- c(T = "°C", ETP = "mm", P = "mm", SWI = "indice 0-1", SWE = "mm", aridite = "ratio sans unité")
     unite_clim <- function(V) {
       b0 <- sub("_.*$", "", V)
       u <- unname(UNITE_CLIM[b0])
-      if (is.na(u)) ""
-      else u }
+      if (is.na(u)) "" else u }
     unite_pheno <- function(ph)
-      if (grepl("^(SOS|POS|EOS)", ph)) "jour de l'année"
-    else if (grepl("^(LOS|DLOS)", ph)) "jours"
-    else if (grepl("^CB", ph)) "u.a., intégrale d'EVI2"
-    else "u.a. (EVI2)"
-    SUB_BR <- if (HAS_GGTEXT) "<br>"
-    else "\n"
+      if (grepl("^(SOS|POS|EOS)", ph)) "jour de l'année" else if (grepl("^(LOS|DLOS)", ph)) "jours" else if (grepl("^CB", ph)) "u.a., intégrale d'EVI2" else "u.a. (EVI2)"
+    SUB_BR <- if (HAS_GGTEXT) "<br>" else "\n"
     esc_et <- function(s)
-      if (HAS_GGTEXT) gsub("*", "\\*", s, fixed = TRUE)
-    else s
+      if (HAS_GGTEXT) gsub("*", "\\*", s, fixed = TRUE) else s
     CODE2COL <- stats::setNames(clim, vapply(clim, function(cc) unname(desc_correle(cc)[["court"]]), character(1)))
     ROSES_PAR_PH <- list()
-    for (key in GARDER_FV) {
+    for (key in GARDER) {
       kk <- strsplit(key, "|", fixed = TRUE)[[1]]
-      col <- if (kk[2] %in% names(CODE2COL)) CODE2COL[[kk[2]]]
-      else NA_character_
+      col <- if (kk[2] %in% names(CODE2COL)) CODE2COL[[kk[2]]] else NA_character_
       if (!is.na(col)) ROSES_PAR_PH[[kk[1]]] <- unique(c(ROSES_PAR_PH[[kk[1]]], col))
     }
     rows_tr <- list()
@@ -1597,24 +1381,22 @@ if (length(resultats) >= 2L) {
       !is.na(p) && p < 0.05 }
     fig_retro <- function(dd, ph, V, titre, fichier, par_site, col_obs) {
       dd <- dd[is.finite(dd$y) & is.finite(dd$x), , drop = FALSE]
-      if (nrow(dd) < 8L)
-        return(NULL)
+      if (nrow(dd) < 8L) return(NULL)
       dd <- dd[order(dd$year), , drop = FALSE]
       rp <- range(dd$y)
       rv <- range(dd$x)
-      if (diff(rp) == 0 || diff(rv) == 0)
-        return(NULL)
+      if (diff(rp) == 0 || diff(rv) == 0) return(NULL)
       m <- diff(rv) / diff(rp)
       b <- rv[1] - m * rp[1]
       dd$x_sc <- (dd$x - b) / m
-      fit <- stats::lm(y ~ x, data = dd); b_biv <- unname(stats::coef(fit)[2])
+      fit <- stats::lm(y ~ x, data = dd)
+      b_biv <- unname(stats::coef(fit)[2])
       fo <- stats::lm(y ~ year, data = dd)
       fc <- stats::lm(x ~ year, data = dd)
-      co_o <- summary(fo)$coefficients; co_c <- summary(fc)$coefficients
-      po <- if (nrow(co_o) < 2L) c(NA_real_, NA_real_)
-      else c(co_o[2, 1], co_o[2, 4])
-      pc <- if (nrow(co_c) < 2L) c(NA_real_, NA_real_)
-      else c(co_c[2, 1], co_c[2, 4])
+      co_o <- summary(fo)$coefficients
+      co_c <- summary(fc)$coefficients
+      po <- if (nrow(co_o) < 2L) c(NA_real_, NA_real_) else c(co_o[2, 1], co_o[2, 4])
+      pc <- if (nrow(co_c) < 2L) c(NA_real_, NA_real_) else c(co_c[2, 1], co_c[2, 4])
       cfo <- stats::coef(fo)
       cfc <- stats::coef(fc)
       lib_y <- lib_axe(ph)
@@ -1625,40 +1407,29 @@ if (length(resultats) >= 2L) {
       lib_x <- paste(lib_x, "(centré-réduit)")
       u_obs <- "écart-type"
       u_cli <- "écart-type" }
-      couches_pts <- if (par_site)
-        list(ggplot2::geom_line(
-          ggplot2::aes(y = y, color = site, group = site),
-          linetype = "dotted",
-          linewidth = 0.6,
-          alpha = 0.4),
-          ggplot2::geom_line(
-            ggplot2::aes(y = x_sc, group = site),
-            color = COL_CLIM,
-            linetype = "dotted",
-            linewidth = 0.6,
-            alpha = 0.8),
-             ggplot2::scale_color_manual(values = COL_SITE_RETRO, labels = LAB_SITE, name = NULL))
-      else
-        list(ggplot2::geom_line(
-          ggplot2::aes(y = y),
-          color = col_obs,
-          linetype = "dotted",
-          linewidth = 0.6),
+      if (par_site) {
+        couches_pts <- list(
+          ggplot2::geom_line(ggplot2::aes(y = y, color = site, group = site), linetype = "dotted", linewidth = 0.6, alpha = 0.4),
+          ggplot2::geom_line(ggplot2::aes(y = x_sc, group = site), color = COL_CLIM, linetype = "dotted", linewidth = 0.6, alpha = 0.8),
+          ggplot2::scale_color_manual(values = COL_SITE_RETRO, labels = LAB_SITE, name = NULL))
+      } else {
+        couches_pts <- list(
+          ggplot2::geom_line(ggplot2::aes(y = y), color = col_obs, linetype = "dotted", linewidth = 0.6),
           ggplot2::geom_line(ggplot2::aes(y = x_sc), color = COL_CLIM, linetype = "dotted", linewidth = 0.6))
+      }
       g <- ggplot2::ggplot(dd, ggplot2::aes(x = year)) +
         couches_pts +
         ggplot2::geom_abline(intercept = cfo[1], slope = cfo[2], color = if (par_site) COL_TEND else col_obs, linewidth = 0.9) +
         ggplot2::geom_abline(intercept = (cfc[1] - b) / m, slope = cfc[2] / m, color = COL_CLIM, linewidth = 0.9) +
         ggplot2::scale_x_continuous(breaks = pretty(dd$year), minor_breaks = seq(min(dd$year), max(dd$year), by = 1)) +
-        ggplot2::scale_y_continuous(
-          name = lib_y,
-          sec.axis = ggplot2::sec_axis(stats::as.formula(sprintf("~ . * %.10g + %.10g", m, b)), name = lib_x)) +
+        ggplot2::scale_y_continuous(name = lib_y, sec.axis = ggplot2::sec_axis(stats::as.formula(sprintf("~ . * %.10g + %.10g", m, b)), name = lib_x)) +
         ggplot2::labs(
           title = titre,
           subtitle = sprintf(
             "Phénologie : %s (%s)%sClimat (en violet) : %s (%s)%sTendance par décennie : phénologie %s%s, climat %s%s",
             pheno_nom(ph),
-            u_obs, SUB_BR,
+            u_obs,
+            SUB_BR,
             lib_x,
             u_cli,
             SUB_BR,
@@ -1671,13 +1442,12 @@ if (length(resultats) >= 2L) {
         ggplot2::theme(
           plot.title = ggplot2::element_text(face = "bold"),
           plot.subtitle = elem_sous_titre(8, "grey30"),
-          legend.position = if (par_site) "bottom"
-          else "none",
+          legend.position = if (par_site) "bottom" else "none",
           legend.title = ggplot2::element_blank(),
           axis.title.y.right = ggplot2::element_text(color = COL_CLIM),
           axis.text.y.right = ggplot2::element_text(color = COL_CLIM),
           panel.grid.minor.y = ggplot2::element_blank())
-      suppressWarnings(ggplot2::ggsave(fichier, g, width = 8, height = 5.4, dpi = 200, bg = "white"))
+      ggplot2::ggsave(fichier, g, width = 8, height = 5.4, dpi = 200, bg = "white")
       list(po = po, pc = pc, b_biv = b_biv, R2 = summary(fit)$r.squared, n = nrow(dd))
     }
     for (ph in ORD_PH9) {
@@ -1690,9 +1460,11 @@ if (length(resultats) >= 2L) {
             dd <- ez[, c("year", ph, V, "site")]
             names(dd) <- c("year", "y", "x", "site")
             dd$site <- factor(dd$site, levels = names(COL_SITE_RETRO))
-            r <- fig_retro(dd, ph, V, sprintf(
-              "%s, la Fage et le Merle (centré-réduit par site)",
-              pheno_nom(ph)),
+            r <- fig_retro(
+              dd,
+              ph,
+              V,
+              sprintf("%s, la Fage et le Merle (centré-réduit par site)", pheno_nom(ph)),
               file.path(DIR_RETRO, sprintf("retro_%s__%s_commun.png", ph, sub("_mean$", "", V))),
               TRUE,
               NA)
@@ -1705,7 +1477,8 @@ if (length(resultats) >= 2L) {
           if (!sig_p(if (sc == "LAFAGE") e_laf else e_mer, ph, V)) next
           tb <- resultats[[sc]]$tab1
           if (is.null(tb) || !all(c("year", ph, V) %in% names(tb))) next
-          dd <- tb[, c("year", ph, V)]; names(dd) <- c("year", "y", "x")
+          dd <- tb[, c("year", ph, V)]
+          names(dd) <- c("year", "y", "x")
           r <- fig_retro(
             dd,
             ph,

@@ -1,24 +1,8 @@
-# Armand Lecoq, 2026
-# Script 1 : phénologie
+# Script 1 : phénologie. Armand Lecoq, 2026
+# Partie A, détection : 1 réglages, 2 normalisation QA, 3 lecture des produits, 4 détection des saisons
+# Partie B, comparaison : 5 chargement, 6 harmonisation, 7 comparaison, 8 rasters pixel par pixel
 
-# ============================================================
-# SOMMAIRE
-# ------------------------------------------------------------
-# PARTIE A : DÉTECTION PHÉNOLOGIQUE
-# 1. Configurations (chemins, sites, période, constantes)
-# 2. Utils (normalisation QA)
-# 3. Lecture des phénométriques
-# 4. Détection des saisons (spline + règles géométriques)
-# PARTIE B : COMPARAISON INTER-PRODUITS & RASTERS
-# 5. Chargement
-# 6. Harmonisation
-# 7. Comparaison
-# 8. Rasters pixel par pixel
-# ============================================================
-
-# Packages requis :
-  # Vérification de leur présence sans les charger tous
-  # requireNamespace teste la disponibilité, et stop au premier manquant plutôt que d'échouer plus loin
+# Packages requis : arrêt au premier manquant, sans les charger tous
 PACKAGES_REQUIS <- c(
   "terra",
   "sf",
@@ -44,8 +28,7 @@ invisible(lapply(PACKAGES_REQUIS, function(p) {
   }
 }))
 
-  # Les quelques packages appelés sans le préfixe :: sont attachés ici
-  # Le reste est appelé en pkg::fonction pour garder les origines lisibles
+# Seuls ces packages sont attachés ; les autres sont appelés en pkg::fonction
 suppressPackageStartupMessages({
   library(dplyr)
   library(tibble)
@@ -55,7 +38,7 @@ suppressPackageStartupMessages({
 })
 
 # Thème commun à toutes les figures : fond blanc, grille légère, titre aligné à gauche, légende en haut
-theme_pheno <- function(base_size = 10, family = "sans") {
+theme_pheno <- function(base_size = 10, family = "Arial") {
   ggplot2::theme_minimal(base_size = base_size, base_family = family) +
     ggplot2::theme(
       plot.title.position = "plot",
@@ -70,30 +53,16 @@ theme_pheno <- function(base_size = 10, family = "sans") {
       legend.justification = "left",
       plot.background = ggplot2::element_rect(fill = "white", colour = NA))
 }
+ggplot2::update_geom_defaults("text", list(family = "Arial"))
+ggplot2::update_geom_defaults("label", list(family = "Arial"))
+mois_fr <- function(d) c("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")[as.integer(format(d, "%m"))] # mois en français, quelle que soit la langue du système
 
-# ============================================================
 # PARTIE A : DÉTECTION PHÉNOLOGIQUE
-# ============================================================
 
 # 1. Configurations : chemins, sites, période, constantes
 
-# ---- RÉGLAGES : boutons à adapter ----
-# Spline :
-# SPLINE_DF_PAR_AN = 13 -> ddl/an du lissage (monter = suit, descendre = lisse)
-# MARGE_SPLINE_J = 60 -> marge en jours pour tenir les bords
-# Saison : SEUIL_SAISON_DOY = 200 -> printemps si POS < 200, sinon automne
-# Bootstrap : N_BOOT_BCA = 2000 -> rééchantillons BCa (IC des biais)
-# Debug raster : RASTER_N_PIXELS_DEBUG = 500 -> nb de pixels en mode debug
-# Années :
-# MCD43A4 2001..2025
-# VNP43IA4 2012..2025
-# MCD12Q2 2001..2024
-# VNP22Q2 2013..2024
-# --------------------------------------------------------------------------------------
 
-# Racine des fichiers, résolue dans l'ordre
-  # Variable d'env CAMIN_DIR, puis argument --dir=, puis le "fichiers" du projet (here), puis le chemin en dur
-  # Le premier qui existe est sélectionné, rendant le script portable d'une machine à l'autre
+# Dossier fichiers/ : variable CAMIN_DIR, sinon argument --dir=, sinon fichiers/ du projet
 resoudre_dir_fichiers <- function() {
   v_env <- Sys.getenv("CAMIN_DIR", unset = "")
   if (v_env != "" && dir.exists(v_env)) return(v_env)
@@ -119,10 +88,8 @@ DIR_IN_VNP43IA4 <- file.path(DIR_GEE_CSV, "CAMIN_csv_VNP43IA4")
 DIR_IN_MCD12Q2 <- file.path(DIR_GEE_CSV, "CAMIN_csv_MCD12Q2")
 DIR_IN_VNP22Q2 <- file.path(DIR_GEE_CSV, "CAMIN_csv_VNP22Q2")
 
-# Consolidation des exports Drive éparpillés (dossiers scindés, zips) sous 00_GEE
-# Décompresse les .zip trouvés
-for (z in list.files(DIR_GEE_CSV, pattern = "\\.zip$", recursive = TRUE, full.names = TRUE))
-  utils::unzip(z, exdir = dirname(z))
+# Exports Drive éparpillés sous 00_GEE : décompression des .zip, puis chaque CSV rangé dans son dossier d'après son préfixe
+for (z in list.files(DIR_GEE_CSV, pattern = "\\.zip$", recursive = TRUE, full.names = TRUE)) utils::unzip(z, exdir = dirname(z))
 
 # Rapatrie chaque .csv dans le sous-dossier attendu, d'après son préfixe de nom
 cibles <- c(MCD43A4 = DIR_IN_MCD43A4, MCD12Q2 = DIR_IN_MCD12Q2, VNP43IA4 = DIR_IN_VNP43IA4, VNP22Q2 = DIR_IN_VNP22Q2)
@@ -132,7 +99,7 @@ for (
     pattern = "\\.csv$",
     recursive = TRUE,
     full.names = TRUE)) {
-  prefixe <- sub("_.*$", "", basename(f)) # "MCD43A4_LAFAGE_..." -> "MCD43A4"
+  prefixe <- sub("_.*$", "", basename(f)) # préfixe du nom, par exemple MCD43A4
   dest_dir <- cibles[prefixe]
   if (is.na(dest_dir)) next # préfixe inconnu : on ne touche pas
   dest <- file.path(dest_dir, basename(f))
@@ -149,8 +116,7 @@ dir.create(DIR_SORTIE, recursive = TRUE, showWarnings = FALSE)
 # Sites :
 SITES_ID <- c("LAFAGE", "MERLE") # à adapter : sites (doivent matcher les noms de fichiers)
 
-# Fenêtre annuelle par capteur
-# La première année est écartée quand le capteur démarre en cours d'année (cycle 1 amorcé manqué)
+# Années par capteur, sans la première quand le capteur démarre en cours d'année
 ANNEES_MCD43A4 <- 2001:2025 # à adapter : période couverte
 ANNEES_VNP43IA4 <- 2012:2025
 ANNEES_MCD12Q2 <- 2001:2024
@@ -187,17 +153,14 @@ CAPTEURS_CONFIG <- list(
     qa_col = "qa")
 )
 
-# Lissage :
-  # spline pénalisée par année, fondue sur toute la série avec une marge aux bords
-  # piloté par les df/an
+# Lissage : spline pénalisée par année, fondue sur toute la série avec une marge aux bords
 SPLINE_SPAR <- NULL # souplesse de la spline (NULL = GCV ; ~0 colle aux points, ~1 très lisse)
 SPLINE_DF_PAR_AN <- 13 # degrés de liberte par an (monter = suit les points ; descendre = lisse)
 MARGE_SPLINE_J <- 60L # marge en jours de part et d'autre de l'année pour tenir les bords
 
 # 2. UTILS : normalisation QA
 
-# Normaliser la colonne qa vers un poids de 0 à 1 pour la spline
-# La QA des CSV est déjà la médiane spatiale du qa_weight calculé sur GEE, donc déjà un poids continu dans 0.5 à 1
+# Poids de 0 à 1 pour la spline : la QA des CSV est déjà la médiane du qa_weight de GEE, entre 0,5 et 1
 normaliser_qa <- function(qa_vec) {
   if (is.null(qa_vec) || all(is.na(qa_vec))) {
     return(rep(1.0, length(qa_vec)))
@@ -208,34 +171,27 @@ normaliser_qa <- function(qa_vec) {
   pmin(pmax(w, 0.0), 1.0)
 }
 
-# 3. Lecture des phénométriques des produits phénologiques :
-  # Fonction commune, réutilisée au calcul du VI au pic et à la comparaison des phénométriques
-  # Recherche un .rds, sinon le .csv, sinon arrêt
+# 3. Lecture d'un produit phénologique (.rds, sinon .csv, sinon arrêt), pour le VI au pic et la comparaison
 
 lire_turnkey <- function(sid, dir_in, base_pattern) {
   base <- sprintf(base_pattern, sid)
   rds_path <- file.path(dir_in, paste0(base, ".rds"))
   csv_path <- file.path(dir_in, paste0(base, ".csv"))
   if (file.exists(rds_path)) return(readRDS(rds_path))
-  if (file.exists(csv_path))
-    return(readr::read_csv(csv_path, show_col_types = FALSE))
+  if (file.exists(csv_path)) return(readr::read_csv(csv_path, show_col_types = FALSE))
   stop(sprintf("Produit phénologique introuvable : %s", csv_path))
 }
 
 # 4. Détection des saisons :
 
-# Lissage de l'indice par spline pénalisée, puis lecture de la phénologie "à la règle" :
-# base = moyenne du lissé sur la fenêtre hivernale (janvier, ou janvier + février)
-# POS c1 = max du lissé sur DOY 74-243, ou pic local plus précoce s'il est proéminent (chute >= 0.15 x amp) et substantiel (>= 0.50 x max)
-# PB1 = VI_POS1 - base
-# SOS c1 = dernier passage montant au-dessus de la base + 0.15 * PB1 avant le pic
-# CB1 = (POS1 - SOS1) * PB1 / 2
-# EOS c1 = 1er minimum local de la dérivée z(t+1)-z(t) dans les 60 jours post-POS (le 1er décrochage, pas le plus raide ; à défaut, le segment le plus "négatif")
-# POS c2 = maximum local le plus proeminent après EOS c1 et à partir de mi-juillet (pas le max global)
-# SOS c2 = 1er franchissement du seuil ref + 0.15 x (POS2 - ref), ref = max(creux inter-cycle, base) ; sinon = creux
-# CB2 = PB2 * (POS2 - SOS2) / 2
-# CBan = CB1 + CB2 (si 2e pic)
-# cumule_annuel = PB1 + PB2 (si 2e pic)
+# Règles de détection sur la courbe lissée :
+# base : moyenne du lissé en janvier (Merle) ou janvier et février (la Fage)
+# POS1 : maximum entre les jours 74 et 243, ou pic plus précoce s'il chute d'au moins 0,15 x amplitude derrière lui et atteint 0,5 x le maximum
+# SOS1 : dernier franchissement montant de base + 0,15 x PB1 avant POS1, avec PB1 = VI_POS1 - base et CB1 = (POS1 - SOS1) x PB1 / 2
+# EOS1 : premier minimum local de la dérivée z(t+1) - z(t) dans les 60 jours après POS1, sinon la chute la plus raide
+# POS2 : maximum local le plus proéminent après EOS1 et après la mi-juillet
+# SOS2 : premier franchissement de ref + 0,15 x (POS2 - ref), ref = max(creux, base), sinon le creux ; CB2 = PB2 x (POS2 - SOS2) / 2
+# CBan = CB1 + CB2 et cumule_annuel = PB1 + PB2, avec le cycle 2 seulement s'il existe
 
 GEOM_CAPTEURS <- list(
   MCD43A4 = list(
@@ -315,27 +271,19 @@ detection_geometrique <- function(
   dt <- dz$date
   n <- length(z)
   if (n > 0L) na_out$annee <- as.integer(format(dt[1], "%Y"))
-  if (n < 5L || all(!is.finite(z)))
-    return(na_out)
+  if (n < 5L || all(!is.finite(z))) return(na_out)
   mois <- as.integer(format(dt, "%m"))
   i_jf <- which(mois %in% mois_base & is.finite(z))
-  base <- if (length(i_jf) > 0L)
-    mean(z[i_jf])
-  else NA_real_
-  if (!is.finite(base))
-    return(na_out)
+  base <- if (length(i_jf) > 0L) mean(z[i_jf]) else NA_real_
+  if (!is.finite(base)) return(na_out)
   # cycle 1
   POS1_DOY_MIN <- 74L # POS1 pas avant mi-mars (15 mars ~ DOY 74)
   POS1_DOY_MAX <- 243L # pic c1 cherche avant fin août (évite le max d'automne)
   POS1_PROM_FRAC <- 0.15 # proéminence min du 1er pic (fraction de l'amplitude fenêtre)
   POS1_HAUT_FRAC <- 0.50 # hauteur min du 1er pic vs max global (sinon = bruit)
   i_win1 <- which(doy >= POS1_DOY_MIN & doy <= POS1_DOY_MAX & is.finite(z)) # fenêtre de recherche du pic c1 (mi-mars-aout)
-  if (length(i_win1) == 0L)
-    return(na_out) # aucun point exploitable avant fin aout
-  # POS1 = max global de la fenetre PAR DEFAUT ; on ne le remplace par un pic plus precoce que si ce dernier est:
-    # (a) proeminent (vraie chute jusqu'au max global, >= POS1_PROM_FRAC * amplitude)
-      # ET
-    # (b) substantiel (hauteur >= POS1_HAUT_FRAC du max).
+  if (length(i_win1) == 0L) return(na_out) # aucun point exploitable avant fin aout
+  # POS1 est le maximum de la fenêtre, sauf pic plus précoce à la fois proéminent (POS1_PROM_FRAC) et assez haut (POS1_HAUT_FRAC)
   premier_pic_proeminent <- function(
     zz,
     prom_frac,
@@ -345,8 +293,7 @@ detection_geometrique <- function(
     if (nz < 3L) return(kmax)
     loc <- which(zz[2:(nz - 1L)] > zz[1:(nz - 2L)] & zz[2:(nz - 1L)] >= zz[3:nz]) + 1L # maxima locaux interieurs
     loc <- loc[loc < kmax] # seulement les pics AVANT le max global
-    if (length(loc) == 0L)
-      return(kmax)
+    if (length(loc) == 0L) return(kmax)
     floor_w <- min(zz) # plancher de la fenetre (~base hivernale)
     amp_w <- zz[kmax] - floor_w
     if (!is.finite(amp_w) || amp_w <= 0) return(kmax)
@@ -354,8 +301,7 @@ detection_geometrique <- function(
       col <- min(zz[pk:kmax]) # creux entre ce pic et le max global
       proeminent <- (zz[pk] - col) >= prom_frac * amp_w # vraie chute derriere le pic
       substantiel <- (zz[pk] - floor_w) >= haut_frac * amp_w # pic comparable au max
-      if (proeminent && substantiel)
-        return(pk) # 1er vrai pic de printemps plus precoce
+      if (proeminent && substantiel) return(pk) # 1er vrai pic de printemps plus precoce
     }
     kmax # sinon : max global
   }
@@ -365,44 +311,37 @@ detection_geometrique <- function(
   date_POS1 <- dt[i_pos1]
   PB1 <- VI_POS1 - base # amplitude c1 = hauteur du pic au-dessus du plancher
   seuil_SOS1 <- base + 0.15 * PB1 # seuil de depart = base + 15 % de l'amplitude
-  SOS1 <- NA_real_; date_SOS1 <- as.Date(NA) # SOS pas encore trouvé
+  SOS1 <- NA_real_
+  date_SOS1 <- as.Date(NA) # SOS pas encore trouvé
   if (i_pos1 >= 2L) { # il faut au moins un segment avant le pic
     for (i in (i_pos1 - 1L):1L) { # DERNIER franchissement (pas de creux sous la base entre SOS1 et POS1)
-      if (is.finite(z[i]) &&
-          is.finite(z[i + 1L]) &&
-          z[i] < seuil_SOS1 &&
-          z[i + 1L] >= seuil_SOS1) { # dernier franchissement montant du seuil avant le pic
+      if (is.finite(z[i]) && is.finite(z[i + 1L]) && z[i] < seuil_SOS1 && z[i + 1L] >= seuil_SOS1) { # dernier franchissement montant du seuil avant le pic
         d12 <- z[i + 1L] - z[i] # variation entre les deux points encadrants
-        frac <- if (d12 != 0) (seuil_SOS1 - z[i]) / d12
-        else 0 # position fractionnaire du croisement entre i et i+1
+        frac <- if (d12 != 0) (seuil_SOS1 - z[i]) / d12 else 0 # position fractionnaire du croisement entre i et i+1
         SOS1 <- doy[i] + frac * (doy[i + 1L] - doy[i]) # DOY du SOS interpolé linéairement
         date_SOS1 <- dt[i] + frac * as.numeric(dt[i + 1L] - dt[i]) # date du SOS interpolée
         break # garde le dernier croisement (le plus proche du pic)
       }
     }
   }
-  CB1 <- if (is.finite(SOS1)) (POS1 - SOS1) * PB1 / 2
-  else NA_real_ # aire du flanc montant approximée par un triangle
+  CB1 <- if (is.finite(SOS1)) (POS1 - SOS1) * PB1 / 2 else NA_real_ # aire du flanc montant approximée par un triangle
   # EOS c1 : 1ère inflexion de chute dans la fenêtre post-POS
   EOS1 <- NA_real_
   date_EOS1 <- as.Date(NA) # EOS pas encore trouvé
   if (i_pos1 <= n - 2L) { # il faut de la marge après le pic pour la derivée
-    d <- diff(z) # derivée discrète : d[i] = z[i+1]-z[i], rattachée au segment i -> i+1
+    d <- diff(z) # derivée discrète : d[i] = z[i+1]-z[i], rattachée au segment de i à i+1
     in_win <- function(i) { # test : le segment est-il dans la fenetre post-pic ?
       da <- as.numeric(dt[i + 1L] - date_POS1)
-      is.finite(da) &&
-        da > 0 && da <= fenetre_eos # 0 < délai après POS <= fenetre_eos (60 j)
+      is.finite(da) && da > 0 && da <= fenetre_eos # 0 < délai après POS <= fenetre_eos (60 j)
     }
     i_eos <- NA_integer_ # indice du segment EOS non trouvé
     lo <- max(i_pos1, 2L)
     hi <- n - 2L # bornes de balayage (apres le pic, marge pour i-1 et i+1)
-    if (lo <= hi)
-      for (i in lo:hi) { # balayage des segments candidats
-      if (!in_win(i))
-        next # hors fenêtre -> saute
+    if (lo <= hi) for (i in lo:hi) { # balayage des segments candidats
+      if (!in_win(i)) next # hors fenêtre
       if (d[i] < 0 && d[i] <= d[i - 1L] && d[i] <= d[i + 1L]) {
         i_eos <- i
-        break } # 1er minimum local de la derivée (decrochage) -> EOS
+        break } # EOS au 1er minimum local de la dérivée (décrochage)
     }
     if (is.na(i_eos)) { # aucun minimum local : repli
       idx <- i_pos1:(n - 1L)
@@ -413,8 +352,7 @@ detection_geometrique <- function(
       EOS1 <- doy[i_eos + 1L]
       date_EOS1 <- dt[i_eos + 1L] } # EOS = point t+1 du segment retenu
   }
-  LOS1 <- if (is.finite(EOS1) && is.finite(SOS1)) EOS1 - SOS1
-  else NA_real_ # longueur de saison c1 = EOS - SOS
+  LOS1 <- if (is.finite(EOS1) && is.finite(SOS1)) EOS1 - SOS1 else NA_real_ # longueur de saison c1 = EOS - SOS
   # cycle 2 : entre EOS c1 et le 31/12
   POS2 <- NA_real_
   date_POS2 <- as.Date(NA)
@@ -425,19 +363,16 @@ detection_geometrique <- function(
   PB2 <- 0
   DLOS2 <- 0
   CB2 <- 0
-  pic2 <- FALSE # 2 absent = 0 (grandeurs) ; dates restent NA
+  pic2 <- FALSE # sans cycle 2, grandeurs à 0 et dates à NA
   if (is.finite(EOS1)) { # un cycle 2 n'a de sens qu'après un EOS c1 validé
     POS2_DOY_MIN <- 196L # 2e pic cherché à partir de mi-juillet (DOY 196)
-    ap <- which(dt > date_EOS1 & doy >= POS2_DOY_MIN & is.finite(z)) # points après l'EOS ET à partir d'aout, jusqu'a fin d'année
+    ap <- which(dt > date_EOS1 & doy >= POS2_DOY_MIN & is.finite(z)) # points après l'EOS et après la mi-juillet, jusqu'à la fin de l'année
     if (length(ap) >= 3L) { # au moins 3 points pour un maximum local
-      za <- z[ap]; na <- length(za) # série post-EOS restreinte
-      # POS2 = maximum LOCAL après l'EOS (montee puis descente = vrai regain)
-      # PAS le maximum global du segment
-      # Sinon, quand l'épaule de decrue printaniere reste plus haute que le pic d'automne, which.max attrape l'epaule (point de pente, avant le 2e pic), le creux SOS2 se colle a l'EOS et PB2 <= 0 : 2e pic reel raté
-      # Une decrue monotone n'a aucun maximum local, donc l'epaule est ignoree et on tombe sur le regain.
+      za <- z[ap]
+      na <- length(za) # série post-EOS restreinte
+      # POS2 est un maximum local, pas le maximum du segment : sinon l'épaule de la décrue de printemps, parfois plus haute que le regain, serait prise pour le pic
       est_pic <- rep(FALSE, na) # marqueur de pic local
-      for (k in 2L:(na - 1L)) # un point domine-t-il ses deux voisins ?
-        if (za[k] > za[k - 1L] && za[k] >= za[k + 1L]) est_pic[k] <- TRUE
+      for (k in 2L:(na - 1L)) if (za[k] > za[k - 1L] && za[k] >= za[k + 1L]) est_pic[k] <- TRUE # un point domine-t-il ses deux voisins ?
       cand <- which(est_pic) # pics locaux candidats (indices dans za)
       if (length(cand) > 0L) { # au moins un regain detecté
         prom <- vapply(cand, function(k) za[k] - min(za[seq_len(k)]), numeric(1)) # proéminence = montée depuis le creux precedent
@@ -452,16 +387,11 @@ detection_geometrique <- function(
           PB2 <- VI_POS2 - base # amplitude c2 au-dessus de la base hivernale
           # SOS2 = 15 % au-dessus du PLANCHER DU CYCLE 2 (creux inter-cycle)
           ref_SOS2 <- max(VI_trough, base) # si le creux inter-cycle passe SOUS la base, repart de la base hivernale
-          seuil_SOS2 <- ref_SOS2 + 0.15 * (VI_POS2 - ref_SOS2) # 15 % de la montee (creux ou base, le plus haut) -> 2e pic
-          if (i_pos2 > i_trough)
-            for (i in i_trough:(i_pos2 - 1L)) { # 1er franchissement montant du seuil entre creux et 2e pic
-            if (is.finite(z[i]) &&
-                is.finite(z[i + 1L]) &&
-                z[i] < seuil_SOS2 &&
-                z[i + 1L] >= seuil_SOS2) {
+          seuil_SOS2 <- ref_SOS2 + 0.15 * (VI_POS2 - ref_SOS2) # 15 % de la montée vers le 2e pic, depuis le creux ou la base (le plus haut)
+          if (i_pos2 > i_trough) for (i in i_trough:(i_pos2 - 1L)) { # 1er franchissement montant du seuil entre creux et 2e pic
+            if (is.finite(z[i]) && is.finite(z[i + 1L]) && z[i] < seuil_SOS2 && z[i + 1L] >= seuil_SOS2) {
               d12 <- z[i + 1L] - z[i]
-              frac <- if (d12 != 0) (seuil_SOS2 - z[i]) / d12
-              else 0
+              frac <- if (d12 != 0) (seuil_SOS2 - z[i]) / d12 else 0
               SOS2 <- doy[i] + frac * (doy[i + 1L] - doy[i]) # DOY SOS2 interpole au seuil 15 %
               date_SOS2 <- dt[i] + frac * as.numeric(dt[i + 1L] - dt[i])
               VI_SOS2 <- seuil_SOS2
@@ -473,7 +403,7 @@ detection_geometrique <- function(
             date_SOS2 <- dt[i_trough]
             VI_SOS2 <- VI_trough
           }
-          DLOS2 <- POS2 - SOS2 # duree c2 = SOS2 -> 2e pic
+          DLOS2 <- POS2 - SOS2 # durée c2 = de SOS2 au 2e pic
           CB2 <- PB2 * DLOS2 / 2 # aire du regain automnal (triangle)
           pic2 <- TRUE # cycle 2 réel confirmé
         }
@@ -481,8 +411,7 @@ detection_geometrique <- function(
     }
   }
   parts <- c(CB1, if (pic2 && is.finite(CB2)) CB2 else NA_real_) # aires à sommer (printemps + automne si pic2)
-  CBan <- if (all(is.na(parts))) NA_real_
-  else sum(parts, na.rm = TRUE) # production annuelle = somme des triangles
+  CBan <- if (all(is.na(parts))) NA_real_ else sum(parts, na.rm = TRUE) # production annuelle = somme des triangles
   cumule_annuel <- PB1 + (if (pic2 && is.finite(PB2)) PB2 else 0) # amplitude cumulee = PB1 (+ PB2 si vrai 2e pic)
   list(
     annee = as.integer(format(dt[1], "%Y")),
@@ -512,9 +441,7 @@ detection_geometrique <- function(
     cumule_annuel = cumule_annuel)
 }
 
-# Lissage spline cubique pénalisé, pondéré QA, ajusté année par année sur (année + marge)
-# Fenêtres chevauchantes et fondues (poids 1 dans l'année, rampe linéaire sur la marge) pour une courbe journalière continue sans rupture aux bornes d'année
-# Fonction partagée par les séries de site et les pixels des rasters
+# Spline pénalisée pondérée par la QA, ajustée par année avec sa marge ; les fenêtres voisines sont fondues (poids 1 dans l'année, rampe sur la marge) en une courbe journalière
 lisser_spline_journalier <- function(
     dates_full,
     y_full,
@@ -523,18 +450,14 @@ lisser_spline_journalier <- function(
     df_par_an = SPLINE_DF_PAR_AN,
     marge = MARGE_SPLINE_J,
     spar = SPLINE_SPAR) {
-  keep <- is.finite(y_full) &
-    !is.na(dates_full)
+  keep <- is.finite(y_full) & !is.na(dates_full)
   dates_full <- dates_full[keep]
   y_full <- y_full[keep]
   w_full <- w_full[keep]
-  if (length(y_full) < 6L)
-    return(NULL)
+  if (length(y_full) < 6L) return(NULL)
   annees_civ <- sort(unique(as.integer(annees_eval)))
-  if (!length(annees_civ))
-    return(NULL)
-  # Grille journalière continue couvrant toutes les années évaluées
-  # num/den accumulent le fondu pondéré par des fenêtres voisines
+  if (!length(annees_civ)) return(NULL)
+  # Grille journalière de toutes les années ; num et den accumulent le fondu des fenêtres voisines
   gj <- seq(as.Date(sprintf("%d-01-01", min(annees_civ))), as.Date(sprintf("%d-12-31", max(annees_civ))), by = "day")
   gn <- as.numeric(gj)
   num <- numeric(length(gj))
@@ -545,19 +468,15 @@ lisser_spline_journalier <- function(
     win0 <- d0 - marge
     win1 <- d1 + marge # année élargie de la marge de chaque côté
     sel <- which(dates_full >= win0 & dates_full <= win1)
-    if (length(sel) < 6L)
-      next
+    if (length(sel) < 6L) next
     xo <- order(dates_full[sel])
     sel <- sel[xo]
     xa <- as.numeric(dates_full[sel])
     ya <- y_full[sel]
     wa <- w_full[sel]
     span_an <- as.numeric(diff(range(dates_full[sel]))) / 365.25 # étendue réelle de la fenêtre, en années
-    df_w <- if (!is.null(df_par_an)) min(df_par_an * max(1, span_an), length(sel) - 2L)
-    else NULL # df total = df/an * durée, plafonné
-    fa <- if (!is.null(df_w)) stats::smooth.spline(xa, ya, w = wa, df = df_w) # df imposé
-      else if (!is.null(spar)) stats::smooth.spline(xa, ya, w = wa, spar = spar) # souplesse imposée
-      else stats::smooth.spline(xa, ya, w = wa) # GCV automatique
+    df_w <- if (!is.null(df_par_an)) min(df_par_an * max(1, span_an), length(sel) - 2L) else NULL # df total = df/an * durée, plafonné
+    fa <- if (!is.null(df_w)) stats::smooth.spline(xa, ya, w = wa, df = df_w) else if (!is.null(spar)) stats::smooth.spline(xa, ya, w = wa, spar = spar) else stats::smooth.spline(xa, ya, w = wa) # df imposé, sinon souplesse imposée, sinon GCV
     if (is.null(fa)) next
     ig <- which(gj >= win0 & gj <= win1)
     if (!length(ig)) next
@@ -577,8 +496,7 @@ lisser_spline_journalier <- function(
   sm
 }
 
-# Chargement du CSV journalier d'un capteur, pondération par la QA, renvoie de la série lissée (spline fondue) + points bruts
-# Consommée par detection_geometrique
+# Lecture du CSV d'un capteur, pondération par la QA, série lissée et points bruts pour detection_geometrique
 charger_serie_lissee <- function(
     site = "LAFAGE",
     indice = "EVI2",
@@ -587,8 +505,7 @@ charger_serie_lissee <- function(
     an_min = 2001L,
     an_max = 2025L) {
   csv <- file.path(dir_in, paste0(sprintf(file_pat, site), ".csv")) # file_pat : %s = site
-  if (!file.exists(csv))
-    stop(sprintf("Série introuvable : %s", csv))
+  if (!file.exists(csv)) stop(sprintf("Série introuvable : %s", csv))
   df <- readr::read_csv(csv, show_col_types = FALSE)
   if (!"date" %in% names(df) && "t" %in% names(df)) df$date <- df$t # tolere une colonne 't' au lieu de 'date'
   df$date <- as.Date(df$date)
@@ -598,18 +515,14 @@ charger_serie_lissee <- function(
   deborde <- df$fenetre == 46L & lubridate::year(df$date) == df$year & lubridate::yday(df$date) <= 8
   df$date[deborde] <- df$date[deborde] + lubridate::years(1)
   df <- dplyr::arrange(df, date)
-  if (!indice %in% names(df))
-    stop(sprintf("Colonne %s absente de %s", indice, csv))
+  if (!indice %in% names(df)) stop(sprintf("Colonne %s absente de %s", indice, csv))
   df_full <- df |> dplyr::filter(!is.na(date), !is.na(.data[[indice]])) # toutes les années servent de marge aux bords
   df <- df_full |> dplyr::filter(year >= an_min, year <= an_max) # période réellement évaluée et exportée
-  w <- if ("qa" %in% names(df)) normaliser_qa(df$qa)
-  else rep(1, nrow(df)) # poids QA période évaluée
-  wf <- if ("qa" %in% names(df_full)) normaliser_qa(df_full$qa)
-  else rep(1, nrow(df_full)) # poids QA série complète
+  w <- if ("qa" %in% names(df)) normaliser_qa(df$qa) else rep(1, nrow(df)) # poids QA période évaluée
+  wf <- if ("qa" %in% names(df_full)) normaliser_qa(df_full$qa) else rep(1, nrow(df_full)) # poids QA série complète
   annees_civ <- sort(unique(as.integer(format(df$date, "%Y"))))
   sm <- lisser_spline_journalier(df_full$date, df_full[[indice]], wf, annees_civ) # lissage sur la série complète
-  if (is.null(sm))
-    return(NULL)
+  if (is.null(sm)) return(NULL)
   pts <- data.frame(date = df$date, y = as.numeric(df[[indice]]), w = as.numeric(w)) # points bruts QA (pour les figures)
   list(
     sm = sm,
@@ -627,8 +540,7 @@ figure_saisons_geom <- function(
     suffixe = "",
     serie = NULL,
     capteur = "MCD43A4") {
-  if (!requireNamespace("ggplot2", quietly = TRUE) ||
-      !requireNamespace("patchwork", quietly = TRUE)) {
+  if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) {
     return(invisible(NULL))
   }
   suppressMessages({ require(ggplot2)
@@ -636,21 +548,12 @@ figure_saisons_geom <- function(
   # Charge la série à la demande si l'appelant ne l'a pas déjà fournie
   if (is.null(serie)) {
     gc <- GEOM_CAPTEURS[[capteur]]
-    serie <- charger_serie_lissee(
-      site = site,
-      indice = gc$indice,
-      dir_in = gc$dir_in,
-      file_pat = gc$file_pat,
-      an_min = min(gc$annees),
-      an_max = max(gc$annees))
+    serie <- charger_serie_lissee(site = site, indice = gc$indice, dir_in = gc$dir_in, file_pat = gc$file_pat, an_min = min(gc$annees), an_max = max(gc$annees))
   }
   if (is.null(serie)) return(invisible(NULL))
-  lam_lab <- if (!is.null(serie$lissage_txt)) serie$lissage_txt
-  else "spline" # sous-titre du panneau (b)
-  f3 <- function(x) if (is.finite(x)) formatC(x, format = "f", digits = 3, decimal.mark = ",")
-  else "-"
-  f0 <- function(x) if (is.finite(x)) sprintf("%.0f", x)
-  else "-"
+  lam_lab <- if (!is.null(serie$lissage_txt)) serie$lissage_txt else "spline" # sous-titre du panneau (b)
+  f3 <- function(x) if (is.finite(x)) formatC(x, format = "f", digits = 3, decimal.mark = ",") else "-"
+  f0 <- function(x) if (is.finite(x)) sprintf("%.0f", x) else "-"
   j1 <- as.Date(sprintf("%d-01-01", annee_focus))
   j2 <- as.Date(sprintf("%d-12-31", annee_focus))
   dz <- serie$sm[serie$sm$date >= j1 & serie$sm$date <= j2, , drop = FALSE] # série lissée restreinte à l'année
@@ -660,15 +563,12 @@ figure_saisons_geom <- function(
   pts <- serie$pts[serie$pts$date >= (j1 - 15) & serie$pts$date <= (j2 + 15), , drop = FALSE] # points bruts, débordent de 15j
   pts$classe <- ifelse(pts$w >= 0.9, "bonne qualité (QA \u2265 0,9)", "qualité moyenne (QA < 0,9)")
   smy <- serie$sm[serie$sm$date >= (j1 - 15) & serie$sm$date <= (j2 + 15), , drop = FALSE]
-  # Courbe d'affichage seulement :
-    # ré-interpolation journalière de la série lissée pour un tracé continu entre les points de 8 j.
-    # la detection reste au pas natif.
+  # Courbe d'affichage seulement, réinterpolée au jour ; la détection reste au pas de 8 jours
   smy_plot <- if (nrow(smy) >= 4L) {
     o <- order(smy$date)
     gj <- seq(min(smy$date), max(smy$date), by = "day")
     zz <- stats::spline(as.numeric(smy$date[o]), smy$z[o], xout = as.numeric(gj), method = "fmm")$y
-    if (is.null(zz)) smy
-    else data.frame(date = gj, z = zz)
+    if (is.null(zz)) smy else data.frame(date = gj, z = zz)
   } else smy
   C_BASE <- "#009E73"
   C_SOS <- "#0072B2"
@@ -680,24 +580,18 @@ figure_saisons_geom <- function(
   yr <- range(smy$z, na.rm = TRUE)
   ylo <- yr[1]
   yhi <- yr[2] # bornes verticales pour placer les étiquettes
-  FONT <- if (requireNamespace("systemfonts", quietly = TRUE) && "Arial" %in% systemfonts::system_fonts()$family) "Arial"
-  else "sans"
-  # Libellés (région, altitude) pour le titre
-  # à adapter : libellé, région et altitude par site
+  FONT <- "Arial"
+  # Libellés du titre (région, altitude) par site
   lib_site <- c(LAFAGE = "La Fage", MERLE = "Le Merle")
   reg_site <- c(LAFAGE = "Larzac", MERLE = "Crau")
   alt_site <- c(LAFAGE = 790, MERLE = 25)
-  site_lab <- if (!is.na(lib_site[site])) unname(lib_site[site])
-  else gsub("_", " ", site)
-  reg_lab <- if (!is.na(reg_site[site])) unname(reg_site[site])
-  else ""
-  loc_lab <- if (!is.na(alt_site[site])) sprintf("%s (%d m)", site_lab, as.integer(alt_site[site]))
-  else site_lab
+  site_lab <- if (!is.na(lib_site[site])) unname(lib_site[site]) else gsub("_", " ", site)
+  reg_lab <- if (!is.na(reg_site[site])) unname(reg_site[site]) else ""
+  loc_lab <- if (!is.na(alt_site[site])) sprintf("%s (%d m)", site_lab, as.integer(alt_site[site])) else site_lab
 
-  sx <- ggplot2::scale_x_date(limits = xl, date_breaks = "1 month", date_labels = "%b")
+  sx <- ggplot2::scale_x_date(limits = xl, date_breaks = "1 month", labels = mois_fr)
   sy <- ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.06, 0.18)))
-  # Thème commun aux six panneaux
-    # show_x n'affiche l'axe des mois que sur le panneau du bas
+  # Thème commun aux six panneaux ; show_x n'affiche les mois que sur le panneau du bas
   th <- function(show_x = FALSE) theme_pheno(10) +
     ggplot2::theme(
       text = ggplot2::element_text(family = FONT),
@@ -708,25 +602,12 @@ figure_saisons_geom <- function(
       legend.position = "top",
       legend.title = ggplot2::element_blank(),
       axis.title.x = ggplot2::element_blank(),
-      axis.text.x = if (show_x) ggplot2::element_text(size = 8)
-      else ggplot2::element_blank())
+      axis.text.x = if (show_x) ggplot2::element_text(size = 8) else ggplot2::element_blank())
   # Trace une ligne verticale à une date de transition, avec son étiquette
   vseg <- function(p, d, col, lab, ylab, lty = "dashed") {
-    if (is.null(d) || length(d) == 0L || all(is.na(d)))
-      return(p)
+    if (is.null(d) || length(d) == 0L || all(is.na(d))) return(p)
     p + ggplot2::geom_vline(xintercept = as.numeric(d), color = col, linetype = lty, linewidth = 0.5) +
-      ggplot2::annotate(
-        "label",
-        linewidth = 0,
-        fill = "white",
-        alpha = 0.85,
-        x = d,
-        y = ylab,
-        label = lab,
-        color = col,
-        vjust = -0.5,
-        size = 3,
-        family = FONT)
+      ggplot2::annotate("label", linewidth = 0, fill = "white", alpha = 0.85, x = d, y = ylab, label = lab, color = col, vjust = -0.5, size = 3, family = FONT)
   }
   # (a) observations brutes colorées par qualité + base hivernale
   pa <- ggplot2::ggplot(pts, ggplot2::aes(date, y, color = classe)) +
@@ -762,8 +643,7 @@ figure_saisons_geom <- function(
     ggplot2::geom_hline(yintercept = m$base, color = C_BASE, linetype = "dashed", linewidth = 0.4)
   if (is.finite(m$seuil_SOS1)) pc <- pc +
     ggplot2::geom_hline(yintercept = m$seuil_SOS1, color = C_SOS, linetype = "dotted", linewidth = 0.4)
-  if (is.finite(m$SOS1) &&
-      is.finite(m$VI_POS1)) {
+  if (is.finite(m$SOS1) && is.finite(m$VI_POS1)) {
     tri <- data.frame(date = c(m$date_SOS1, m$date_POS1, m$date_POS1), y = c(m$base, m$base, m$VI_POS1))
     pc <- pc +
       ggplot2::geom_polygon(data = tri, ggplot2::aes(date, y), fill = C_POS, alpha = 0.18)
@@ -775,9 +655,7 @@ figure_saisons_geom <- function(
   # (d) cycle 2 (automne)
   pd <- ggplot2::ggplot() +
     ggplot2::geom_line(data = smy_plot, ggplot2::aes(date, z), color = C_W, linewidth = 0.8)
-  if (isTRUE(m$pic2) &&
-      is.finite(m$VI_SOS2) &&
-      is.finite(m$VI_POS2)) {
+  if (isTRUE(m$pic2) && is.finite(m$VI_SOS2) && is.finite(m$VI_POS2)) {
     tri2 <- data.frame(date = c(m$date_SOS2, m$date_POS2, m$date_POS2), y = c(m$VI_SOS2, m$VI_SOS2, m$VI_POS2))
     pd <- pd +
       ggplot2::geom_polygon(data = tri2, ggplot2::aes(date, y), fill = C_EOS, alpha = 0.18)
@@ -785,8 +663,7 @@ figure_saisons_geom <- function(
   pd <- vseg(pd, m$date_EOS1, C_EOS, "EOS1", ylo)
   pd <- vseg(pd, m$date_SOS2, C_TROU, "SOS2", ylo)
   pd <- vseg(pd, m$date_POS2, C_POS, "POS2", yhi, lty = "dotted")
-  titre_d <- if (isTRUE(m$pic2)) "(d) Second cycle d\'automne : reprise (SOS2) et pic (POS2)"
-  else "(d) Pas de second cycle (pic d\'automne sous la base)"
+  titre_d <- if (isTRUE(m$pic2)) "(d) Second cycle d\'automne : reprise (SOS2) et pic (POS2)" else "(d) Pas de second cycle (pic d\'automne sous la base)"
   pd <- pd +
     sx +
     sy +
@@ -804,11 +681,9 @@ figure_saisons_geom <- function(
     th(show_x = TRUE)
   # (f) tableau des métriques
   d_lab <- function(dd)
-    if (!is.null(dd) && length(dd) && !all(is.na(dd))) format(as.Date(dd), "%d %b")
-  else "-"
+    if (!is.null(dd) && length(dd) && !all(is.na(dd))) paste(as.integer(format(as.Date(dd), "%d")), mois_fr(as.Date(dd))) else "-"
   jour <- function(x)
-    if (is.finite(x)) sprintf("jour %s", f0(x))
-  else "-"
+    if (is.finite(x)) sprintf("jour %s", f0(x)) else "-"
   lignes <- c(
     sprintf("base : %s EVI2", f3(m$base)),
     sprintf("seuil_SOS1 : %s EVI2", f3(m$seuil_SOS1)),
@@ -826,10 +701,10 @@ figure_saisons_geom <- function(
     sprintf("VI_POS2 : %s", f3(m$VI_POS2)),
     sprintf("PB2 : %s EVI2", f3(m$PB2)),
     sprintf("DLOS2 : %s jours", f0(m$DLOS2)),
-    sprintf("CB2 : %s EVI2 \u00d7 jour", f3(m$CB2)))
-  else lignes <- c(lignes, "cycle 2 : non détecté")
+    sprintf("CB2 : %s EVI2 \u00d7 jour", f3(m$CB2))) else lignes <- c(lignes, "cycle 2 : non détecté")
   lignes <- c(lignes, sprintf("CBan : %s EVI2 \u00d7 jour", f3(m$CBan)), sprintf("cumul annuel : %s EVI2", f3(m$cumule_annuel)))
-  nL <- length(lignes); half <- ceiling(nL / 2) # réparti en deux colonnes de longueur égale
+  nL <- length(lignes)
+  half <- ceiling(nL / 2) # réparti en deux colonnes de longueur égale
   colA <- paste(lignes[seq_len(half)], collapse = "\n")
   colB <- paste(lignes[(half + 1):nL], collapse = "\n")
   pf <- ggplot2::ggplot() +
@@ -882,19 +757,16 @@ figure_saisons_geom <- function(
   invisible(base_f)
 }
 
-# Séquence de détection de la phénologie :
-  # Une figure par étape
-  # construite sur une année de référence (an focus) avec des années de renfort pour illustrer les cas limites
+# Détection pas à pas : une figure par étape sur une année de référence, et des années de renfort pour les cas limites
 figure_etapes_geom <- function(
     site = "LAFAGE",
     indice = "EVI2",
     an_focus = 2015L,
     an_precoce = 2011L,
     an_sansc2 = 2003L,
-    serie = NULL, capteur = "MCD43A4") {
-  if (
-    !requireNamespace("ggplot2", quietly = TRUE) ||
-    !requireNamespace("patchwork", quietly = TRUE)) {
+    serie = NULL,
+    capteur = "MCD43A4") {
+  if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("patchwork", quietly = TRUE)) {
     return(invisible(NULL))
   }
   suppressMessages({
@@ -902,16 +774,10 @@ figure_etapes_geom <- function(
     require(patchwork) })
   if (is.null(serie)) {
     gc <- GEOM_CAPTEURS[[capteur]]
-    charger_serie_lissee(
-      site = sid,
-      indice = gc$indice,
-      dir_in = gc$dir_in,
-      file_pat = gc$file_pat,
-      an_min = min(gc$annees),
-      an_max = max(gc$annees))
+    charger_serie_lissee(site = sid, indice = gc$indice, dir_in = gc$dir_in, file_pat = gc$file_pat, an_min = min(gc$annees), an_max = max(gc$annees))
   }
   if (is.null(serie)) return(invisible(NULL))
-  FONT <- if (requireNamespace("systemfonts", quietly = TRUE) && "Arial" %in% systemfonts::system_fonts()$family) "Arial" else "sans"
+  FONT <- "Arial"
   lib_site <- c(LAFAGE = "La Fage", MERLE = "Le Merle")
   alt_site <- c(LAFAGE = 790, MERLE = 25)
   site_lab <- if (!is.na(lib_site[site])) unname(lib_site[site]) else gsub("_", " ", site)
@@ -932,17 +798,18 @@ figure_etapes_geom <- function(
       panel.grid.major.x = ggplot2::element_line(color = "grey90", linewidth = 0.3),
       panel.grid.major.y = ggplot2::element_line(color = "grey93", linewidth = 0.3),
       plot.title = ggplot2::element_text(face = "bold", size = 10),
-      legend.position = "top", legend.title = ggplot2::element_blank(),
+      legend.position = "top",
+      legend.title = ggplot2::element_blank(),
       axis.title.x = ggplot2::element_blank())
   # Ré-interpolation journalière de la série lissée, pour l'affichage seulement
   interp_jour <- function(smy) {
     if (nrow(smy) < 4L) return(smy)
-    o <- order(smy$date); gj <- seq(min(smy$date), max(smy$date), by = "day")
+    o <- order(smy$date)
+    gj <- seq(min(smy$date), max(smy$date), by = "day")
     zz <- stats::spline(as.numeric(smy$date[o]), smy$z[o], xout = as.numeric(gj), method = "fmm")$y
     if (is.null(zz)) smy else data.frame(date = gj, z = zz)
   }
-  # Prépare : détection, courbe d'affichage, points bruts, bornes
-  # Renvoie NULL si l'année est trop courte
+  # Détection, courbe d'affichage, points bruts et bornes ; NULL si l'année est trop courte
   prep <- function(an) {
     j1 <- as.Date(sprintf("%d-01-01", an))
     j2 <- as.Date(sprintf("%d-12-31", an))
@@ -953,48 +820,22 @@ figure_etapes_geom <- function(
     pts <- serie$pts[serie$pts$date >= (j1 - 15) & serie$pts$date <= (j2 + 15), , drop = FALSE]
     pts$classe <- ifelse(pts$w >= 0.9, "bonne qualité (QA \u2265 0,9)", "qualité moyenne (QA < 0,9)")
     yr <- range(smy_raw$z, na.rm = TRUE)
-    list(
-      an = an,
-      j1 = j1,
-      j2 = j2,
-      dz = dz,
-      m = m,
-      smy = interp_jour(smy_raw),
-      pts = pts,
-      xl = c(j1 - 15, j2 + 15),
-      ylo = yr[1],
-      yhi = yr[2])
+    list(an = an, j1 = j1, j2 = j2, dz = dz, m = m, smy = interp_jour(smy_raw), pts = pts, xl = c(j1 - 15, j2 + 15), ylo = yr[1], yhi = yr[2])
   }
   P <- prep(an_focus)
-  if (is.null(P))
-    return(invisible(NULL))
+  if (is.null(P)) return(invisible(NULL))
   m <- P$m
-  curve_layer <- function(S, col = C_W, lw = 0.85) ggplot2::geom_line(
-    data = S$smy,
-    ggplot2::aes(date, z),
-    color = col,
-    linewidth = lw)
+  curve_layer <- function(S, col = C_W, lw = 0.85) ggplot2::geom_line(data = S$smy, ggplot2::aes(date, z), color = col, linewidth = lw)
   vseg <- function(p, d, col, lab, ylab, lty = "dashed") { # ligne verticale + étiquette à une transition
     if (is.null(d) || length(d) == 0L || all(is.na(d))) return(p)
     p +
       ggplot2::geom_vline(xintercept = as.numeric(d), color = col, linetype = lty, linewidth = 0.5) +
-      ggplot2::annotate(
-        "label",
-        linewidth = 0,
-        fill = "white",
-        alpha = 0.85,
-        x = d,
-        y = ylab,
-        label = lab,
-        color = col,
-        vjust = -0.4,
-        size = 3,
-        family = FONT)
+      ggplot2::annotate("label", linewidth = 0, fill = "white", alpha = 0.85, x = d, y = ylab, label = lab, color = col, vjust = -0.4, size = 3, family = FONT)
   }
   cadre <- function(S) list(ggplot2::scale_x_date(
     limits = S$xl,
     date_breaks = "1 month",
-    date_labels = "%b"),
+    labels = mois_fr),
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.06, 0.16))))
   dir_fig <- file.path(DIR_SORTIE, "figures", "etapes")
   dir.create(dir_fig, showWarnings = FALSE, recursive = TRUE)
@@ -1015,8 +856,7 @@ figure_etapes_geom <- function(
 
   # Etape 1 : points bruts, courbe lissée, fenêtre et ligne de base
   mb <- mois_base_site(site)
-  win_end <- if (length(mb) >= 2L) as.Date(sprintf("%d-03-01", an_focus)) - 1
-  else as.Date(sprintf("%d-02-01", an_focus)) - 1
+  win_end <- if (length(mb) >= 2L) as.Date(sprintf("%d-03-01", an_focus)) - 1 else as.Date(sprintf("%d-02-01", an_focus)) - 1
   p1 <- ggplot2::ggplot() +
     ggplot2::annotate("rect", xmin = P$j1, xmax = win_end, ymin = P$ylo, ymax = P$yhi, fill = C_BASE, alpha = 0.08) +
     ggplot2::geom_point(data = P$pts, ggplot2::aes(date, y, color = classe), size = 1.5) +
@@ -1103,9 +943,7 @@ figure_etapes_geom <- function(
         color = C_POS,
         family = FONT,
         label = "POS1 retenu (pic précoce)") +
-      cadre(Bp) + ggplot2::labs(
-        title = sprintf("(b) %d : pic précoce proéminent et substantiel retenu", an_precoce),
-        y = indice) + th()
+      cadre(Bp) + ggplot2::labs(title = sprintf("(b) %d : pic précoce proéminent et substantiel retenu", an_precoce), y = indice) + th()
     p2 <- p2a / p2b
   } else p2 <- p2a
   saver(p2, 2L, "Étape 2 : Pic du cycle 1 et règle du pic précoce", paste0("POS1 (pic du cycle 1) = argmax de z de mi-mars à fin août (DOY 74 à 243)\n", "PB1 (amplitude de printemps) = VI_POS1 - base, en EVI2\n", "pic précoce retenu si proéminence >= 0,15 x amplitude de la fenêtre ET hauteur >= 0,50 x (z_max - plancher)"), h = if (!is.null(Bp)) 8.2 else 4.7)
@@ -1115,8 +953,7 @@ figure_etapes_geom <- function(
     curve_layer(P) +
     ggplot2::geom_hline(yintercept = m$base, color = C_BASE, linetype = "dashed", linewidth = 0.45) +
     ggplot2::geom_hline(yintercept = m$seuil_SOS1, color = C_SOS, linetype = "dotted", linewidth = 0.5)
-  if (is.finite(m$SOS1) &&
-      is.finite(m$VI_POS1)) {
+  if (is.finite(m$SOS1) && is.finite(m$VI_POS1)) {
     tri <- data.frame(date = c(m$date_SOS1, m$date_POS1, m$date_POS1), y = c(m$base, m$base, m$VI_POS1))
     p3 <- p3 +
       ggplot2::geom_polygon(data = tri, ggplot2::aes(date, y), fill = C_POS, alpha = 0.20)
@@ -1143,8 +980,7 @@ figure_etapes_geom <- function(
   # Etape 4 : EOS1 et LOS1, courbe (a) et sa dérivée (b)
   w0 <- m$date_POS1
   w1 <- m$date_POS1 + 60
-  # (a) et (b) tracent la même série de détection (serie$sm)
-  # pas la re-spline cosmétique pour que la dérivée de (b) soit exactement celle de la courbe de (a)
+  # (a) et (b) tracent serie$sm, la courbe de détection, pour que la dérivée de (b) soit bien celle de (a)
   smdet <- serie$sm[serie$sm$date >= (P$j1 - 15) & serie$sm$date <= (P$j2 + 15), c("date", "z")]
   smdet <- smdet[order(smdet$date), , drop = FALSE]
   p4a <- ggplot2::ggplot() +
@@ -1158,7 +994,8 @@ figure_etapes_geom <- function(
       "segment",
       x = m$date_SOS1,
       xend = m$date_EOS1,
-      y = ymid, yend = ymid,
+      y = ymid,
+      yend = ymid,
       color = "grey40",
       linewidth = 0.5,
       arrow = grid::arrow(ends = "both", length = grid::unit(0.05, "in"))) +
@@ -1179,14 +1016,7 @@ figure_etapes_geom <- function(
     ggplot2::labs(title = "(a) Fenêtre 60 j post-POS, EOS1 et longueur de saison", y = indice) + th()
   dd <- data.frame(date = smdet$date[-1], d = diff(smdet$z)) # dérivée discrète, alignée sur la courbe de (a)
   p4b <- ggplot2::ggplot(dd, ggplot2::aes(date, d)) +
-    ggplot2::annotate(
-      "rect",
-      xmin = w0,
-      xmax = w1,
-      ymin = min(dd$d, na.rm = TRUE),
-      ymax = max(dd$d, na.rm = TRUE),
-      fill = C_EOS,
-      alpha = 0.07) +
+    ggplot2::annotate("rect", xmin = w0, xmax = w1, ymin = min(dd$d, na.rm = TRUE), ymax = max(dd$d, na.rm = TRUE), fill = C_EOS, alpha = 0.07) +
     ggplot2::geom_hline(yintercept = 0, color = "grey70", linewidth = 0.4) +
     ggplot2::geom_line(color = C_W, linewidth = 0.6)
   p4b <- vseg(p4b, m$date_EOS1, C_EOS, "EOS1", min(dd$d, na.rm = TRUE))
@@ -1223,14 +1053,13 @@ figure_etapes_geom <- function(
   p5a <- p5a +
     cadre(P) +
     ggplot2::labs(title = sprintf("(a) %d : 2e pic réel (VI_POS2 > base), aire d'automne", an_focus), y = indice) + th()
-  # Cas rejeté : le candidat du 2e pic reste sous la base -> PB2 forcée à 0
+  # Cas rejeté : le candidat du 2e pic reste sous la base, PB2 forcée à 0
   Cn <- prep(an_sansc2)
   if (!is.null(Cn)) {
     p5b <- ggplot2::ggplot() +
       curve_layer(Cn) +
       ggplot2::geom_hline(yintercept = Cn$m$base, color = C_BASE, linetype = "dashed", linewidth = 0.45)
-    if (is.finite(Cn$m$VI_POS2) &&
-        !is.na(Cn$m$date_POS2)) {
+    if (is.finite(Cn$m$VI_POS2) && !is.na(Cn$m$date_POS2)) {
       p5b <- p5b +
         ggplot2::annotate("point", x = Cn$m$date_POS2, y = Cn$m$VI_POS2, color = C_GLOB, size = 2.4) +
         ggplot2::annotate(
@@ -1259,7 +1088,7 @@ figure_etapes_geom <- function(
         size = 3,
         color = C_EOS,
         family = FONT,
-        label = "VI_POS2 <= base  ->  rejeté, PB2 = 0") +
+        label = "VI_POS2 <= base : rejeté, PB2 = 0") +
       cadre(Cn) +
       ggplot2::labs(title = sprintf("(b) %d : pas de 2e pic",an_sansc2), y = indice) + th()
     p5 <- p5a / p5b
@@ -1302,7 +1131,8 @@ figure_etapes_geom <- function(
     sprintf("cumul annuel = %s EVI2", f3(m$cumule_annuel)))
   # Une colonne par cycle : printemps à gauche, automne et bilan annuel à droite
   rl <- c("Cycle de printemps", rl[1:6], "Cycle d'automne et année", rl[7:13])
-  nLr <- length(rl); halfr <- 7L
+  nLr <- length(rl)
+  halfr <- 7L
   p6 <- p6 + cadre(P) +
     ggplot2::labs(title = "(a) Toutes les m\u00e9triques de l'ann\u00e9e", y = indice) + th()
   p6txt <- ggplot2::ggplot() +
@@ -1352,14 +1182,12 @@ if (isTRUE(RUN_FIG_EVOLUTION)) {
           an_min = min(gc$annees),
           an_max = max(gc$annees))
       if (is.null(serie_geom)) next
-      # Une ligne de métrique par année
-      # les années trop courtes sont écartées
+      # Une ligne de métriques par année, sans les années trop courtes
       lignes <- lapply(gc$annees, function(an) {
-        j1 <- as.Date(sprintf("%d-01-01", an));
+        j1 <- as.Date(sprintf("%d-01-01", an))
         j2 <- as.Date(sprintf("%d-12-31", an))
         dz <- serie_geom$sm[serie_geom$sm$date >= j1 & serie_geom$sm$date <= j2, , drop = FALSE]
-        if (nrow(dz) < 5L)
-          return(NULL)
+        if (nrow(dz) < 5L) return(NULL)
         m <- detection_geometrique(dz, mois_base = mois_base_site(sid))
         data.frame(
           annee = m$annee,
@@ -1391,34 +1219,24 @@ if (isTRUE(RUN_FIG_EVOLUTION)) {
       })
       tab <- do.call(rbind, lignes)
 
-      # VI au pic du produit phénologique, lu sur la même spline au lieu de relisser
-      # Evaluation de l'EVI2 lissé au jour de pic donné par le produit phénologie, pour les deux cycles
-      # MCD43A4 se compare à MCD12Q2
-      # VNP43IA4 se compare à VNP22Q2
-      if (!is.null(tab) &&
-          nrow(tab) > 0L) {
+      # EVI2 lissé lu au jour de pic du produit phénologique, pour les deux cycles (MCD43A4 avec MCD12Q2, VNP43IA4 avec VNP22Q2)
+      if (!is.null(tab) && nrow(tab) > 0L) {
         col_tk <- gc$turnkey # "MCD12Q2" (MODIS) ou "VNP22Q2" (VIIRS)
         tab[[paste0("VI_pic_", col_tk)]] <- NA_real_ # cycle 1
         tab[[paste0("VI_pic_", col_tk, "_c2")]] <- NA_real_ # cycle 2
         # Pour un cycle donné : va chercher la date de pic du produit phéno et lit z à cette date
         vi_pic_turnkey <- function(tk, col_pic, cyc) {
-          if (is.null(tk) || !all(c("year", "cycle", col_pic) %in% names(tk)))
-            return(rep(NA_real_, nrow(tab)))
+          if (is.null(tk) || !all(c("year", "cycle", col_pic) %in% names(tk))) return(rep(NA_real_, nrow(tab)))
           pk <- tk[tk$cycle == cyc & is.finite(tk[[col_pic]]), c("year", col_pic), drop = FALSE]
-          if (nrow(pk) == 0L)
-            return(rep(NA_real_, nrow(tab)))
+          if (nrow(pk) == 0L) return(rep(NA_real_, nrow(tab)))
           # dates en jours depuis 1970, parfois en demi-jour (médiane de pixels) : arrondi au jour inférieur pour retrouver la date dans la spline
           d_peak <- as.Date(floor(pk[[col_pic]]), origin = "1970-01-01")
           iz <- match(d_peak, serie_geom$sm$date) # jour exact dans la spline journalière
           vi <- ifelse(is.na(iz), NA_real_, serie_geom$sm$z[iz])
           vi[match(tab$annee, pk$year)] # réaligne sur les années de tab
         }
-        if (identical(gc$indice, "EVI2") &&
-            identical(col_tk, "MCD12Q2")) {
-          tk_mcd <- lire_turnkey(
-              sid,
-              DIR_IN_MCD12Q2,
-              "MCD12Q2_%s_annual_2001_2024") # à adapter : motif du fichier annuel de comparaison
+        if (identical(gc$indice, "EVI2") && identical(col_tk, "MCD12Q2")) {
+          tk_mcd <- lire_turnkey(sid, DIR_IN_MCD12Q2, "MCD12Q2_%s_annual_2001_2024") # à adapter : motif du fichier annuel de comparaison
           tab$VI_pic_MCD12Q2 <- vi_pic_turnkey(tk_mcd, "Peak", 1L)
           tab$VI_pic_MCD12Q2_c2 <- vi_pic_turnkey(tk_mcd, "Peak", 2L)
         }
@@ -1463,15 +1281,7 @@ DIR_OUT_RASTERS <- file.path(DIR_CMP, "rasters")
 DIR_OUT_RASTERS_PNG <- file.path(DIR_CMP, "rasters", "png")
 DIR_OUT_FIG <- file.path(DIR_CMP, "figures_comp")
 DIR_IN_MCD12Q2_RASTERS <- file.path(DIR_FICHIERS, "00_GEE", "CAMIN_rasters_MCD12Q2") # raster MCD12Q2
-invisible(lapply(c(
-  DIR_CMP,
-  DIR_OUT_STATS,
-  DIR_OUT_RASTERS,
-  DIR_OUT_RASTERS_PNG,
-  DIR_OUT_FIG),
-  dir.create,
-  recursive = TRUE,
-  showWarnings = FALSE))
+invisible(lapply(c(DIR_CMP, DIR_OUT_STATS, DIR_OUT_RASTERS, DIR_OUT_RASTERS_PNG, DIR_OUT_FIG), dir.create, recursive = TRUE, showWarnings = FALSE))
 
 N_BOOT_BCA <- 2000L # Rééchantillons bootstrap BCa (IC des biais)
 GRAINE_BOOT <- 2026L # graine du bootstrap : sans elle, les IC changent à chaque exécution
@@ -1481,8 +1291,7 @@ RUN_RASTERS <- TRUE
 RASTER_MODE_DEBUG <- FALSE # TRUE : ne traite que RASTER_N_PIXELS_DEBUG pixels
 RASTER_N_PIXELS_DEBUG <- 500L
 
-# Configuration raster par capteur : dossier + pattern de fichier et première année complète
-# Même détection que pour les séries de site
+# Rasters par capteur : dossier, motif de fichier et première année complète ; même détection que pour les séries de site
 PATTERNS_RASTERS <- lapply(GEOM_CAPTEURS, function(g) list(dir = g$raster_dir, pat = g$raster_pat))
 ANNEE_MIN_PRODUIT <- lapply(GEOM_CAPTEURS, function(g) g$annee_min)
 # Phénométriques cartographiées :
@@ -1491,12 +1300,10 @@ PHENOMETRIQUES_RASTER_C2 <- c("SOS2", "POS2", "PB2", "DLOS2", "CB2")
 
 DIR_VECT <- file.path(DIR_FICHIERS, "vect") # à adapter : dossier des .shp/.gpkg de site
 
-# Helpers communs : BCa, stats de comparaison, doy_epoch :
-# Convertit une date (ou un jour-depuis-origine) en jour de l'année
+# Fonctions communes : BCa, statistiques de comparaison, conversion d'une date en jour de l'année
 doy_epoch <- function(x, origin) lubridate::yday(as.Date(x, origin = origin))
 
-# IC 95 % de la médiane pour bootstrap BCa (Efron, 1987)
-  # Renvoie NA si moins de 5 valeurs, ou si boot / boot.ci échoue
+# IC 95 % de la médiane par bootstrap BCa (Efron, 1987) ; NA sous 5 valeurs ou si boot échoue
 ic95_bca_mediane <- function(x, n_boot = N_BOOT_BCA) {
   x <- x[!is.na(x)]
   if (length(x) < 5) return(c(NA_real_, NA_real_))
@@ -1504,20 +1311,11 @@ ic95_bca_mediane <- function(x, n_boot = N_BOOT_BCA) {
   bo <- boot::boot(x, statistic = function(d, i) median(d[i]), R = n_boot)
   if (is.null(bo)) return(c(NA_real_, NA_real_))
   ci <- boot::boot.ci(bo, type = "bca", conf = 0.95)
-  if (is.null(ci) || is.null(ci$bca))
-    return(c(NA_real_, NA_real_))
+  if (is.null(ci) || is.null(ci$bca)) return(c(NA_real_, NA_real_))
   ci$bca[1, c(4, 5)] # bornes basse et haute de l'IC BCa
 }
 
-# Compare deux sources sur un site :
-  # joint sur (year, site_id, cycle)
-  # pour chaque métrique :
-    # biais médian a - b
-    # IC BCa
-    # IQR
-    # MAE
-    # RMSE
-    # r
+# Comparaison de deux sources sur un site, jointes par année, site et cycle : biais médian a - b, IC BCa, IQR, MAE, RMSE et r par métrique
 stats_comparaison <- function(
     df_a,
     df_b,
@@ -1526,14 +1324,9 @@ stats_comparaison <- function(
     sid,
     annees_chevauchement = NULL) {
   by_cols <- intersect(c("year", "site_id", "cycle"), intersect(names(df_a), names(df_b)))
-  if (length(by_cols) == 0)
-    return(tibble::tibble())
+  if (length(by_cols) == 0) return(tibble::tibble())
 
-  df_join <- dplyr::inner_join(
-    df_a |> dplyr::filter(site_id == sid),
-    df_b |> dplyr::filter(site_id == sid),
-    by = by_cols,
-    suffix = c("_a", "_b"))
+  df_join <- dplyr::inner_join(df_a |> dplyr::filter(site_id == sid), df_b |> dplyr::filter(site_id == sid), by = by_cols, suffix = c("_a", "_b"))
   if (!is.null(annees_chevauchement)) {
     df_join <- df_join |> dplyr::filter(year %in% annees_chevauchement) # restreint aux années communes imposées
   }
@@ -1551,8 +1344,7 @@ stats_comparaison <- function(
     if (n < 3) next # trop peu de paires pour une stat
 
     ic <- ic95_bca_mediane(delta)
-    r <- if (n >= 5) suppressWarnings(cor(df_join[[col_a]], df_join[[col_b]], method = "pearson", use = "complete.obs"))
-    else NA_real_
+    r <- if (n >= 5) suppressWarnings(cor(df_join[[col_a]], df_join[[col_b]], method = "pearson", use = "complete.obs")) else NA_real_
 
     rows[[length(rows) + 1L]] <- tibble::tibble(
       site_id = sid,
@@ -1585,8 +1377,7 @@ reclasser_saison <- function(df) {
     dplyr::arrange(POS, .by_group = TRUE) |>
     dplyr::mutate(
       .saison = ifelse(is.finite(POS) & POS >= SEUIL_SAISON_DOY, 2L, 1L),
-      cycle = if (dplyr::n() == dplyr::n_distinct(.saison)) as.integer(.saison)
-      else pmin(dplyr::row_number(), 2L)
+      cycle = if (dplyr::n() == dplyr::n_distinct(.saison)) as.integer(.saison) else pmin(dplyr::row_number(), 2L)
     ) |>
     dplyr::ungroup() |>
     dplyr::select(-.saison)
@@ -1602,68 +1393,54 @@ MOIS_BRK <- c(1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335) # 1er jour 
 MOIS_LAB <- c("Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc.")
 MET_LAB <- c(SOS = "SOS", POS = "POS", EOS = "EOS", LOS = "LOS", VI_POS = "VI au pic")
 
-FONT <- if (requireNamespace("systemfonts", quietly = TRUE) && "Arial" %in% systemfonts::system_fonts()$family) "Arial" else "sans"
+FONT <- "Arial"
 
 LIB_SITE <- c(LAFAGE = "La Fage", MERLE = "Le Merle")
 ALT_SITE <- c(LAFAGE = 790, MERLE = 25)
 
 # Libellé de site pour les titres
 loc_label <- function(sid) {
-  s <- if (!is.na(LIB_SITE[sid])) unname(LIB_SITE[sid])
-  else gsub("_", " ", sid)
-  if (!is.na(ALT_SITE[sid])) sprintf("%s (%d m)", s, as.integer(ALT_SITE[sid]))
-  else s
+  s <- if (!is.na(LIB_SITE[sid])) unname(LIB_SITE[sid]) else gsub("_", " ", sid)
+  if (!is.na(ALT_SITE[sid])) sprintf("%s (%d m)", s, as.integer(ALT_SITE[sid])) else s
 }
 
-# Pente de Theil-Sen :
-  # médiane des pentes de toutes les paires de points
-  # Insensible aux valeurs extrêmes, adaptée aux petites séries annuelles
+# Pente de Theil-Sen : médiane des pentes de toutes les paires, peu sensible aux valeurs extrêmes des petites séries
 theil_sen <- function(x, y) {
-  ok <- is.finite(x) &
-    is.finite(y)
+  ok <- is.finite(x) & is.finite(y)
   x <- x[ok]
   y <- y[ok]
   n <- length(x)
-  if (n < 3)
-    return(list(slope = NA_real_, intercept = NA_real_, n = n))
+  if (n < 3) return(list(slope = NA_real_, intercept = NA_real_, n = n))
   sl <- numeric(0)
-  for (i in 1:(n - 1))
-    for (j in (i + 1):n)
+  for (i in 1:(n - 1)) for (j in (i + 1):n)
       if (x[j] != x[i]) sl <- c(sl, (y[j] - y[i]) / (x[j] - x[i]))
   s <- stats::median(sl, na.rm = TRUE)
   list(slope = s, intercept = stats::median(y - s * x, na.rm = TRUE), n = n)
 }
 
-# Test de tendance de Mann-Kendall :
-  # tau et p-value, sur la série triée par année
+# Test de Mann-Kendall : tau et p, sur la série triée par année
 mk_stats <- function(x, y) {
-  ok <- is.finite(x) &
-    is.finite(y)
+  ok <- is.finite(x) & is.finite(y)
   o <- order(x[ok])
   yy <- y[ok][o]
-  if (length(yy) < 3)
-    return(list(tau = NA_real_, p = NA_real_))
+  if (length(yy) < 3) return(list(tau = NA_real_, p = NA_real_))
   mk <- Kendall::MannKendall(yy)
   list(tau = as.numeric(mk$tau), p = as.numeric(mk$sl))
 }
 
-# DOY (1 = 1er janvier) -> date formatée, dans l'année donnée
+# Jour de l'année (1 = 1er janvier) en date formatée, dans l'année donnée
 fmt_date <- function(doy, year) format(as.Date(round(doy) - 1, origin = paste0(year, "-01-01")), "%d/%m/%Y")
 fmt_md <- function(doy, year) format(as.Date(round(doy) - 1, origin = paste0(year, "-01-01")), "%d/%m")
 
 # Ligne d'annotation : pente Theil-Sen (+ unité), tau et p de Mann-Kendall
 ann_txt <- function(tsa, mk, unit) {
-  if (!is.finite(tsa$slope))
-    return(sprintf("n=%d : pente non estimable", tsa$n))
+  if (!is.finite(tsa$slope)) return(sprintf("n=%d : pente non estimable", tsa$n))
   virg <- function(x, n) formatC(x, format = "f", digits = n, decimal.mark = ",", flag = if (n == 2 && x > 0) "+" else "")
   p_txt <- if (mk$p < 0.001) "p < 0,001" else paste("p =", formatC(mk$p, format = "f", digits = 3, decimal.mark = ","))
   sprintf("pente de Theil-Sen %s %s, tau de Kendall %s, %s", virg(tsa$slope, 2), unit, virg(mk$tau, 2), p_txt)
 }
 
-# Tendance d'une série :
-  # segment à tracer et texte d'annotation
-  # yplot = échelle d'affichage (parfois inversée ou décalée), value = échelle réelle
-  # le segment se trace sur yplot, la pente annoncée est calculée sur value
+# Segment de tendance et texte : tracé sur yplot (échelle affichée), pente calculée sur value (échelle réelle)
 stat_serie <- function(d, unit) {
   tsl <- theil_sen(d$year, d$yplot)
   tsa <- theil_sen(d$year, d$value)
@@ -1674,8 +1451,7 @@ stat_serie <- function(d, unit) {
     y1 = tsl$intercept +
       tsl$slope * min(d$year),
     y2 = tsl$intercept +
-      tsl$slope * max(d$year))
-  else NULL
+      tsl$slope * max(d$year)) else NULL
   list(seg = seg, txt = ann_txt(tsa, mk, unit))
 }
 
@@ -1683,9 +1459,7 @@ stat_serie <- function(d, unit) {
 cap_stat <- function(s_rec, s_tk) sprintf("Produit recalculé : %s\nProduit prêt à l'emploi : %s", s_rec, s_tk)
 THEME_CAP <- function() ggplot2::theme(plot.caption = ggplot2::element_text(hjust = 0, size = 8, color = "grey20", family = FONT))
 
-# Une figure par métrique, MCD43A4 contre MCD12Q2
-  # Trois mises en forme : LOS, VI_POS, SOS/POS/EOS
-  # Chaque série porte sa tendance Theil-Sen et son test Mann-Kendall
+# Une figure par métrique, MCD43A4 contre MCD12Q2 (LOS, VI_POS, puis SOS, POS et EOS), avec tendance de Theil-Sen et test de Mann-Kendall
 figure_serie_comparee <- function(
     rec,
     tk,
@@ -1700,26 +1474,9 @@ figure_serie_comparee <- function(
     tk2 = NULL) {
   if (met == "LOS") {
     # Cycle 1
-    wr <- dplyr::filter(dplyr::transmute(
-      rec,
-      year,
-      y1 = SOS,
-      y2 = EOS,
-      los = LOS,
-      serie = "recalc"),
-      is.finite(y1),
-      is.finite(y2))
-    wt <- dplyr::filter(dplyr::transmute(
-      tk,
-      year,
-      y1 = SOS,
-      y2 = EOS,
-      los = LOS,
-      serie = "turnkey"),
-      is.finite(y1),
-      is.finite(y2))
-    if (nrow(wr) + nrow(wt) == 0)
-      return(NULL)
+    wr <- dplyr::filter(dplyr::transmute(rec, year, y1 = SOS, y2 = EOS, los = LOS, serie = "recalc"), is.finite(y1), is.finite(y2))
+    wt <- dplyr::filter(dplyr::transmute(tk, year, y1 = SOS, y2 = EOS, los = LOS, serie = "turnkey"), is.finite(y1), is.finite(y2))
+    if (nrow(wr) + nrow(wt) == 0) return(NULL)
     wr$x <- wr$year - 0.16
     wt$x <- wt$year + 0.16
     wseg <- dplyr::bind_rows(wr, wt)
@@ -1727,8 +1484,7 @@ figure_serie_comparee <- function(
     wseg$lab <- sprintf("%d j", round(wseg$los))
     # cycle 2
     mk_c2 <- function(d, ser, dx) {
-      if (is.null(d))
-        return(NULL)
+      if (is.null(d)) return(NULL)
       z <- dplyr::transmute(d, y1 = SOS, dur = ifelse(is.finite(LOS), LOS, POS - SOS), serie = ser, x = year + dx)
       dplyr::filter(z, is.finite(y1), is.finite(dur), dur > 0)
     }
@@ -1739,10 +1495,8 @@ figure_serie_comparee <- function(
       wseg2$ymid <- (wseg2$y1 + wseg2$y2) / 2
       wseg2$lab <- sprintf("%d j", round(wseg2$dur)) }
     # Tendance du LOS, une par série
-    sr <- if (nrow(wr) >= 2) stat_serie(transform(wr, value = los, yplot = los), "j/an")
-    else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(wr)))
-    st <- if (nrow(wt) >= 2) stat_serie(transform(wt, value = los, yplot = los), "j/an")
-    else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(wt)))
+    sr <- if (nrow(wr) >= 2) stat_serie(transform(wr, value = los, yplot = los), "j/an") else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(wr)))
+    st <- if (nrow(wt) >= 2) stat_serie(transform(wt, value = los, yplot = los), "j/an") else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(wt)))
     yr_all <- sort(unique(wseg$year))
     w_los <- min(16, max(FIG_W, 0.55 * length(yr_all)))
     g <- ggplot2::ggplot(wseg, ggplot2::aes(x = x, color = serie)) +
@@ -1780,16 +1534,11 @@ figure_serie_comparee <- function(
         family = FONT,
         box.padding = 0.3,
         point.padding = 0.4,
-        force = 1, force_pull = 1) +
-      ggplot2::scale_color_manual(
-        values = c(recalc = COL_REC, turnkey = COL_TK),
-        labels = c(recalc = lab_rec, turnkey = lab_tk)) +
+        force = 1,
+        force_pull = 1) +
+      ggplot2::scale_color_manual(values = c(recalc = COL_REC, turnkey = COL_TK), labels = c(recalc = lab_rec, turnkey = lab_tk)) +
       ggplot2::scale_x_continuous(breaks = yr_all) +
-      ggplot2::scale_y_continuous(
-        name = "Fenêtre de saison (mois)",
-        breaks = MOIS_BRK,
-        labels = MOIS_LAB,
-        expand = ggplot2::expansion(mult = c(0.02, 0.08))) +
+      ggplot2::scale_y_continuous(name = "Fenêtre de saison (mois)", breaks = MOIS_BRK, labels = MOIS_LAB, expand = ggplot2::expansion(mult = c(0.02, 0.08))) +
       ggplot2::labs(
         title = sprintf("%s, %s (cycles 1 et 2)", MET_LAB[[met]], loc_label(sid)),
         subtitle = "Barres épaisses : LOS1.\nBarres fines : LOS2, quand il est détecté.\nUnité : durée en jours (un LOS2 qui dépasse décembre se prolonge l'hiver suivant).",
@@ -1815,17 +1564,14 @@ figure_serie_comparee <- function(
   if (met == "VI_POS") {
     dr <- dplyr::filter(dplyr::transmute(rec, year, value = VI_POS, pos = POS, serie = "recalc"), is.finite(value))
     dt <- dplyr::filter(dplyr::transmute(tk, year, value = VI_POS, pos = POS, serie = "turnkey"), is.finite(value))
-    if (nrow(dr) + nrow(dt) == 0)
-      return(NULL)
+    if (nrow(dr) + nrow(dt) == 0) return(NULL)
     dr$yplot <- dr$value
     dt$yplot <- dt$value
     if (nrow(dr)) dr$lab <- mapply(function(v, p, y) sprintf("%.2f (%s)", v, fmt_md(p, y)), dr$value, dr$pos, dr$year)
     if (nrow(dt)) dt$lab <- mapply(function(v, p, y) sprintf("%.2f (%s)", v, fmt_md(p, y)), dt$value, dt$pos, dt$year)
     df <- dplyr::bind_rows(dr, dt)
-    sr <- if (nrow(dr) >= 2) stat_serie(dr, "/an")
-    else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(dr)))
-    st <- if (nrow(dt) >= 2) stat_serie(dt, "/an")
-    else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(dt)))
+    sr <- if (nrow(dr) >= 2) stat_serie(dr, "/an") else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(dr)))
+    st <- if (nrow(dt) >= 2) stat_serie(dt, "/an") else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(dt)))
     seg_df <- dplyr::bind_rows(if (!is.null(sr$seg)) dplyr::mutate(sr$seg, serie = "recalc"), if (!is.null(st$seg)) dplyr::mutate(st$seg, serie = "turnkey"))
     g <- ggplot2::ggplot(df, ggplot2::aes(year, yplot, color = serie)) +
       ggplot2::geom_point(size = 2.6) +
@@ -1841,9 +1587,7 @@ figure_serie_comparee <- function(
         point.padding = 0.4,
         force = 1,
         force_pull = 1) +
-      ggplot2::scale_color_manual(
-        values = c(recalc = COL_REC, turnkey = COL_TK),
-        labels = c(recalc = lab_rec, turnkey = lab_tk)) +
+      ggplot2::scale_color_manual(values = c(recalc = COL_REC, turnkey = COL_TK), labels = c(recalc = lab_rec, turnkey = lab_tk)) +
       ggplot2::scale_x_continuous(breaks = sort(unique(df$year))) +
       ggplot2::scale_y_continuous(name = "VI au pic (EVI2)") +
       ggplot2::labs(
@@ -1880,20 +1624,15 @@ figure_serie_comparee <- function(
   # SOS / POS / EOS : un point par année (DOY) + droite Theil-Sen
   dr <- dplyr::filter(dplyr::transmute(rec, year, value = .data[[met]], serie = "recalc"), is.finite(value))
   dt <- dplyr::filter(dplyr::transmute(tk, year, value = .data[[met]], serie = "turnkey"), is.finite(value))
-  if (nrow(dr) + nrow(dt) == 0)
-    return(NULL)
+  if (nrow(dr) + nrow(dt) == 0) return(NULL)
   dr$yplot <- dr$value
   dt$yplot <- dt$value
   if (nrow(dr)) dr$lab <- mapply(fmt_date, dr$value, dr$year)
   if (nrow(dt)) dt$lab <- mapply(fmt_date, dt$value, dt$year)
   df <- dplyr::bind_rows(dr, dt)
-  sr <- if (nrow(dr) >= 2) stat_serie(dr, "j/an")
-  else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(dr)))
-  st <- if (nrow(dt) >= 2) stat_serie(dt, "j/an")
-  else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(dt)))
-  seg_df <- dplyr::bind_rows(
-    if (!is.null(sr$seg)) dplyr::mutate(sr$seg, serie = "recalc"),
-    if (!is.null(st$seg)) dplyr::mutate(st$seg, serie = "turnkey"))
+  sr <- if (nrow(dr) >= 2) stat_serie(dr, "j/an") else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(dr)))
+  st <- if (nrow(dt) >= 2) stat_serie(dt, "j/an") else list(seg = NULL, txt = sprintf("n=%d : pente non estimable", nrow(dt)))
+  seg_df <- dplyr::bind_rows(if (!is.null(sr$seg)) dplyr::mutate(sr$seg, serie = "recalc"), if (!is.null(st$seg)) dplyr::mutate(st$seg, serie = "turnkey"))
   g <- ggplot2::ggplot(df, ggplot2::aes(year, yplot, color = serie)) +
     ggplot2::geom_point(size = 2.6) +
     ggrepel::geom_text_repel(
@@ -1910,14 +1649,7 @@ figure_serie_comparee <- function(
       force_pull = 1) +
     ggplot2::scale_color_manual(values = c(recalc = COL_REC, turnkey = COL_TK), labels = c(recalc = lab_rec, turnkey = lab_tk)) +
     ggplot2::scale_x_continuous(breaks = sort(unique(df$year))) +
-    ggplot2::labs(title = sprintf(
-      "%s, %s%s",
-      MET_LAB[[met]],
-      loc_label(sid),
-      if (cycle == 2L) " (cycle 2)"
-      else " (cycle 1)"),
-      x = "Année",
-      color = NULL) +
+    ggplot2::labs(title = sprintf("%s, %s%s", MET_LAB[[met]], loc_label(sid), if (cycle == 2L) " (cycle 2)" else " (cycle 1)"), x = "Année", color = NULL) +
     theme_pheno(10, FONT) +
     ggplot2::theme(
       legend.position = "bottom",
@@ -1950,9 +1682,7 @@ figure_serie_comparee <- function(
   f_out
 }
 
-# Raster :
-  # Chaîne pixel par pixel
-  # Détection des phénométriques sur chaque pixel de l'emprise du site pour produire des cartes
+# Rasters : détection des phénométriques sur chaque pixel de l'emprise, pour les cartes
 
 # Construction de l'inventaire des stacks annuels
 inventaire_rasters <- function() {
@@ -1965,21 +1695,16 @@ inventaire_rasters <- function() {
     for (f in fichiers) {
       m <- regmatches(basename(f), regexec(cfg$pat, basename(f)))[[1]]
       if (length(m) < 3L) next
-      # Capture le token de site et l'année
-      # normalisation du token vers les identifiants
+      # Site et année lus dans le nom, site ramené aux identifiants
       sid_tok <- m[2]
-      sid_c <- if (grepl("merle", sid_tok, ignore.case = TRUE)) "MERLE"
-      else if (grepl("fage", sid_tok, ignore.case = TRUE)) "LAFAGE"
-      else toupper(sid_tok)
+      sid_c <- if (grepl("merle", sid_tok, ignore.case = TRUE)) "MERLE" else if (grepl("fage", sid_tok, ignore.case = TRUE)) "LAFAGE" else toupper(sid_tok)
       rows[[length(rows) + 1L]] <- tibble::tibble(capteur = cap, site_id = sid_c, year = as.integer(m[3]), path = f)
     }
   }
-  if (length(rows) == 0L)
-    return(tibble::tibble(capteur = character(), site_id = character(), year = integer(), path = character()))
+  if (length(rows) == 0L) return(tibble::tibble(capteur = character(), site_id = character(), year = integer(), path = character()))
   out <- dplyr::bind_rows(rows) |> dplyr::arrange(capteur, site_id, year)
   # Coupe les années antérieures à la première année disponible du produit
-  if (exists("ANNEE_MIN_PRODUIT") &&
-      nrow(out) > 0L) {
+  if (exists("ANNEE_MIN_PRODUIT") && nrow(out) > 0L) {
     amin <- vapply(out$capteur, function(cc) ANNEE_MIN_PRODUIT[[cc]] %||% -Inf, numeric(1))
     out <- out[out$year >= amin, , drop = FALSE]
   }
@@ -1988,57 +1713,45 @@ inventaire_rasters <- function() {
 
 # Localise le vecteur et le délimite
 trouver_polygone_site <- function(sid, dir_vect = DIR_VECT) {
-  if (!dir.exists(dir_vect))
-    return(NULL)
+  if (!dir.exists(dir_vect)) return(NULL)
   candidats <- c(
     file.path(dir_vect, paste0(sid, ".shp")),
     file.path(dir_vect, paste0(tolower(sid), ".shp")),
     file.path(dir_vect, paste0(sid, ".gpkg")),
     file.path(dir_vect, paste0(tolower(sid), ".gpkg")))
-  for (cand in candidats)
-    if (file.exists(cand))
-      return(cand)
+  for (cand in candidats) if (file.exists(cand)) return(cand)
   alls <- list.files(dir_vect, pattern = "\\.(shp|gpkg)$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
   hit <- grep(sid, basename(alls), ignore.case = TRUE, value = TRUE)
-  if (length(hit) > 0)
-    return(file.path(dir_vect, hit[1]))
+  if (length(hit) > 0) return(file.path(dir_vect, hit[1]))
   NULL
 }
 
-# Renvoie les indices des cellules du raster que le polygone du site recouvre
-# Polygone d'abord projeté dans le CRS du raster
+# Cellules du raster recouvertes par le polygone du site, projeté dans le CRS du raster
 intersecter_pixels_polygone <- function(r_template, poly_path) {
-  if (!requireNamespace("terra", quietly = TRUE) ||
-      !requireNamespace("sf", quietly = TRUE)) {
+  if (!requireNamespace("terra", quietly = TRUE) || !requireNamespace("sf", quietly = TRUE)) {
     return(integer())
   }
   poly_sf <- sf::st_read(poly_path, quiet = TRUE)
-  if (is.null(poly_sf))
-    return(integer())
+  if (is.null(poly_sf)) return(integer())
   poly_terra <- terra::vect(sf::st_transform(poly_sf, terra::crs(r_template)))
   cells <- terra::cells(r_template, poly_terra, touches = TRUE)
-  if (is.data.frame(cells) || is.matrix(cells)) cells <- as.integer(cells[, "cell"])
-  else cells <- as.integer(cells)
+  if (is.data.frame(cells) || is.matrix(cells)) cells <- as.integer(cells[, "cell"]) else cells <- as.integer(cells)
   cells[!is.na(cells)]
 }
 
 # Reconstruction de la série temporelle d'un pixel, pour un indice et une année donnée.
 extraire_serie_pixel_indice <- function(stack_path, cell, indice, annee) {
-  if (!requireNamespace("terra", quietly = TRUE))
-    return(NULL)
+  if (!requireNamespace("terra", quietly = TRUE)) return(NULL)
   r <- terra::rast(stack_path)
-  if (is.null(r))
-    return(NULL)
+  if (is.null(r)) return(NULL)
   nm <- names(r)
   m <- regmatches(nm, regexec("^(.+)_p(\\d{2})$", nm))
   idx_ok <- vapply(m, length, integer(1)) == 3L
-  if (!any(idx_ok))
-    return(NULL)
+  if (!any(idx_ok)) return(NULL)
   noms_indice <- vapply(m[idx_ok], `[`, character(1), 2)
   bandes_doy_idx <- which(idx_ok)[noms_indice == "doy"]
   bandes_vi_idx <- which(idx_ok)[noms_indice == indice]
-  if (length(bandes_doy_idx) == 0 || length(bandes_vi_idx) == 0)
-    return(NULL)
+  if (length(bandes_doy_idx) == 0 || length(bandes_vi_idx) == 0) return(NULL)
   vals_doy <- as.numeric(terra::values(r[[bandes_doy_idx]])[cell, ])
   vals_vi <- as.numeric(terra::values(r[[bandes_vi_idx]])[cell, ])
   fenetres <- as.integer(vapply(m[idx_ok], `[`, character(1), 3))[noms_indice == "doy"]
@@ -2046,9 +1759,8 @@ extraire_serie_pixel_indice <- function(stack_path, cell, indice, annee) {
   vals_doy[fenetres == 46L & vals_doy <= 8] <- vals_doy[fenetres == 46L & vals_doy <= 8] + as.numeric(as.Date(sprintf("%d-12-31", annee)) - as.Date(sprintf("%d-01-01", annee)) + 1)
   dates <- as.Date(sprintf("%d-01-01", annee)) + round(vals_doy) - 1
   ok_idx <- !is.na(dates) & !is.na(vals_vi)
-  # En dessous de 5 observations valides, la série annuelle est trop pauvre pour une détection géométrique fiable -> abandon
-  if (sum(ok_idx) < 5L)
-    return(NULL)
+  # En dessous de 5 observations valides, la série annuelle est trop pauvre pour une détection géométrique fiable : abandon
+  if (sum(ok_idx) < 5L) return(NULL)
   df <- tibble::tibble(date = dates[ok_idx], year = annee)
   df[[indice]] <- vals_vi[ok_idx]
   df
@@ -2063,8 +1775,7 @@ extraire_serie_pixel_multiannee <- function(paths_capteur, annees_capteur, cell,
     df_an <- extraire_serie_pixel_indice(paths_capteur[i], cell, indice, annee)
     if (!is.null(df_an)) dfs[[length(dfs) + 1L]] <- df_an
   }
-  if (length(dfs) == 0L)
-    return(NULL)
+  if (length(dfs) == 0L) return(NULL)
   dplyr::bind_rows(dfs) |>
     dplyr::arrange(date) |>
     dplyr::distinct(date, .keep_all = TRUE)
@@ -2072,12 +1783,11 @@ extraire_serie_pixel_multiannee <- function(paths_capteur, annees_capteur, cell,
 
 # Fabrique un raster rempli de NA, calé sur la géométrie du stack, avec une bande par phénométrique
 creer_raster_pheno_vide <- function(stack_source, noms_bandes) {
-  if (!requireNamespace("terra", quietly = TRUE))
-    return(NULL)
+  if (!requireNamespace("terra", quietly = TRUE)) return(NULL)
   r <- terra::rast(stack_source)
-  if (is.null(r))
-    return(NULL)
-  templ <- r[[1]]; templ[] <- NA_real_
+  if (is.null(r)) return(NULL)
+  templ <- r[[1]]
+  templ[] <- NA_real_
   out <- terra::rast(replicate(length(noms_bandes), templ, simplify = FALSE))
   names(out) <- noms_bandes
   out
@@ -2092,18 +1802,14 @@ carte_pheno <- function(
     nom_legende = "DOY",
     limites = NULL,
     poly = NULL) {
-  if (!requireNamespace("terra", quietly = TRUE) || !requireNamespace("tidyterra", quietly = TRUE))
-    return(NULL)
-  if (!bande %in% names(r))
-    return(NULL)
+  if (!requireNamespace("terra", quietly = TRUE) || !requireNamespace("tidyterra", quietly = TRUE)) return(NULL)
+  if (!bande %in% names(r)) return(NULL)
   layer <- r[[bande]]
-  if (all(is.na(terra::values(layer))))
-    return(NULL)
+  if (all(is.na(terra::values(layer)))) return(NULL)
   g <- ggplot2::ggplot() +
     tidyterra::geom_spatraster(data = layer) +
     ggplot2::scale_fill_viridis_c(name = nom_legende, option = "D", na.value = "transparent", limits = limites)
-  if (!is.null(poly) &&
-      requireNamespace("sf", quietly = TRUE)) {
+  if (!is.null(poly) && requireNamespace("sf", quietly = TRUE)) {
     poly2 <- sf::st_transform(poly, terra::crs(layer))
     g <- g + ggplot2::geom_sf(data = poly2, fill = NA, color = "red", linewidth = 0.6)
   }
@@ -2121,43 +1827,31 @@ carte_pheno <- function(
     ggplot2::coord_sf(expand = FALSE) +
     ggplot2::labs(title = titre, subtitle = sous_titre, x = NULL, y = NULL) +
     theme_pheno(9) +
-    ggplot2::theme(
-      legend.position = "right",
-      axis.text = ggplot2::element_text(size = 7),
-      panel.grid.minor = ggplot2::element_blank())
+    ggplot2::theme(legend.position = "right", axis.text = ggplot2::element_text(size = 7), panel.grid.minor = ggplot2::element_blank())
 }
 
-# Détection et lissage par pixel :
-  # z = valeur de la spline pénalisée journalière, découpée par année civile
-  # Phénologie d'un pixel, année par année
+# Phénologie d'un pixel année par année, sur la spline journalière découpée par année civile
 pheno_pixel_geom <- function(
     df_pix,
     annees,
     indice = "EVI2",
     mois_base = c(1L, 2L)) {
-  if (is.null(df_pix) || !indice %in% names(df_pix))
-    return(NULL)
+  if (is.null(df_pix) || !indice %in% names(df_pix)) return(NULL)
   d <- df_pix[!is.na(df_pix$date) & !is.na(df_pix[[indice]]), , drop = FALSE]
   d <- d[order(d$date), , drop = FALSE]
-  if (nrow(d) < 20L)
-    return(NULL) # <20 observations toutes années confondues -> pixel écarté
-  w <- if ("qa" %in% names(d)) normaliser_qa(d$qa)
-  else rep(1, nrow(d)) # Poids QA MCD43A4 si présents, sinon poids uniformes
+  if (nrow(d) < 20L) return(NULL) # moins de 20 observations toutes années confondues : pixel écarté
+  w <- if ("qa" %in% names(d)) normaliser_qa(d$qa) else rep(1, nrow(d)) # Poids QA MCD43A4 si présents, sinon poids uniformes
   sm <- lisser_spline_journalier(as.Date(d$date), d[[indice]], w, annees) # même lissage spline que les séries du site
-  if (is.null(sm) || nrow(sm) < 10L)
-    return(NULL)
+  if (is.null(sm) || nrow(sm) < 10L) return(NULL)
   rows <- list()
   for (yr in annees) {
-    dz <- sm[sm$year == yr, , drop = FALSE]; dz <- dz[order(dz$date), , drop = FALSE] # tranche annuelle de la spline
+    dz <- sm[sm$year == yr, , drop = FALSE]
+    dz <- dz[order(dz$date), , drop = FALSE] # tranche annuelle de la spline
     if (nrow(dz) < 5L) next
     res <- detection_geometrique(dz, mois_base = mois_base)
-    if (is.null(res) || !is.finite(res$POS1)) next # sans POS1, pas de cycle 1 -> année sautée
-    z_eos <- if (is.finite(res$EOS1))
-      dz$z[match(res$date_EOS1, dz$date)] # VI lissé au point EOS
-    else NA_real_
-    gd <- if (is.finite(res$EOS1) && is.finite(z_eos) && (res$EOS1 - res$POS1) != 0)
-      (z_eos - res$VI_POS1) / (res$EOS1 - res$POS1) # pente POS -> EOS
-    else NA_real_
+    if (is.null(res) || !is.finite(res$POS1)) next # sans POS1, pas de cycle 1 : année sautée
+    z_eos <- if (is.finite(res$EOS1)) dz$z[match(res$date_EOS1, dz$date)] else NA_real_ # VI lissé au point EOS
+    gd <- if (is.finite(res$EOS1) && is.finite(z_eos) && (res$EOS1 - res$POS1) != 0) (z_eos - res$VI_POS1) / (res$EOS1 - res$POS1) else NA_real_ # pente de POS à EOS
     rows[[length(rows) + 1L]] <- data.frame(
       year = as.integer(yr),
       SOS1 = res$SOS1,
@@ -2172,8 +1866,7 @@ pheno_pixel_geom <- function(
       DLOS2 = res$DLOS2,
       CB2 = res$CB2)
   }
-  if (length(rows) == 0L)
-    return(NULL)
+  if (length(rows) == 0L) return(NULL)
   dplyr::bind_rows(rows)
 }
 
@@ -2184,28 +1877,22 @@ lire_mcd12q2_raster_doy <- function(
     map,
     r_ref,
     dir_in = DIR_IN_MCD12Q2_RASTERS) {
-  if (!requireNamespace("terra", quietly = TRUE) || !dir.exists(dir_in))
-    return(NULL)
+  if (!requireNamespace("terra", quietly = TRUE) || !dir.exists(dir_in)) return(NULL)
   fs_all <- list.files(dir_in, pattern = "^MCD12Q2_.+_\\d{4}\\.tif$", full.names = TRUE, ignore.case = TRUE)
-  if (length(fs_all) == 0L)
-    return(NULL)
+  if (length(fs_all) == 0L) return(NULL)
   site_du_fichier <- function(bn) {
     m <- regmatches(bn, regexec("^MCD12Q2_(.+)_(\\d{4})\\.tif$", bn, ignore.case = TRUE))[[1]]
-    if (length(m) < 3L)
-      return(NA_character_)
+    if (length(m) < 3L) return(NA_character_)
     tok <- m[2]
-    if (grepl("merle", tok, ignore.case = TRUE)) "MERLE"
-    else if (grepl("fage", tok, ignore.case = TRUE)) "LAFAGE"
-    else toupper(tok)
+    if (grepl("merle", tok, ignore.case = TRUE)) "MERLE" else if (grepl("fage", tok, ignore.case = TRUE)) "LAFAGE" else toupper(tok)
   }
   fs <- fs_all[vapply(basename(fs_all), site_du_fichier, character(1)) == sid]
-  if (length(fs) == 0L)
-    return(NULL)
+  if (length(fs) == 0L) return(NULL)
   to_doy <- function(v) {
     v <- as.numeric(v)
     g <- which(is.finite(v) & v > 366)
     if (length(g)) v[g] <- lubridate::yday(as.Date(v[g], origin = "1970-01-01"))
-    v } # jours depuis 1970 -> DOY
+    v } # jours depuis 1970 en jour de l'année
   out <- list()
   for (met in names(map)) {
     cle <- map[[met]]
@@ -2222,27 +1909,20 @@ lire_mcd12q2_raster_doy <- function(
     if (length(couches) == 0L) next
     st <- terra::rast(couches)
     if (is.null(st)) next # empile les couches annuelles du site
-    rmed <- terra::app(
-      st,
-      fun = function(x)
-        if (all(is.na(x))) NA_real_
-      else median(x, na.rm = TRUE)) # mediane inter-annuelle, pixel par pixel
+    rmed <- terra::app(st, fun = function(x) if (all(is.na(x))) NA_real_ else median(x, na.rm = TRUE)) # mediane inter-annuelle, pixel par pixel
     names(rmed) <- met
     out[[met]] <- rmed
   }
-  if (length(out) == 0L)
-    return(NULL)
+  if (length(out) == 0L) return(NULL)
   terra::rast(out)
 }
 
 # Carte de différence : palette divergente centrée sur 0
 carte_diff <- function(r, titre, poly = NULL) {
-  if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("tidyterra", quietly = TRUE))
-    return(NULL)
+  if (!requireNamespace("ggplot2", quietly = TRUE) || !requireNamespace("tidyterra", quietly = TRUE)) return(NULL)
   v <- terra::values(r[[1]])
   v <- v[is.finite(v)]
-  if (!length(v))
-    return(NULL)
+  if (!length(v)) return(NULL)
   lim <- max(abs(stats::quantile(v, c(0.02, 0.98), na.rm = TRUE)))
   if (!is.finite(lim) || lim == 0) lim <- max(abs(v))
   g <- ggplot2::ggplot() +
@@ -2280,12 +1960,9 @@ carte_diff <- function(r, titre, poly = NULL) {
   g
 }
 
-# ============================================================
-# PARTIE B : COMPARAISON INTER-PRODUITS & RASTERS
-# ============================================================
+# PARTIE B : COMPARAISON INTER-PRODUITS ET RASTERS
 
-# 5. Chargement :
-# 5.1 MCD12Q2 (chargé une fois, commun à tous les capteurs)
+# 5. Chargement de MCD12Q2, une fois pour tous les capteurs
 lire_mcd12q2 <- function(sid) {
   f <- file.path(DIR_IN_MCD12Q2, sprintf("MCD12Q2_%s_annual_2001_2024.csv", sid)) # à adapter : motif du fichier annuel de comparaison
   if (!file.exists(f)) return(NULL)
@@ -2294,8 +1971,7 @@ lire_mcd12q2 <- function(sid) {
 # Un tableau par site, indexé par site_id
 turnkey_mcd12q2 <- setNames(lapply(SITES_ID, lire_mcd12q2), SITES_ID)
 
-# 6. Harmonisation :
-# Reformate la sortie de détection au format commun
+# 6. Harmonisation : sortie de détection remise au format commun
 harmoniser_geom <- function(g, sid, label, indice) {
   src <- sprintf("geom-%s-%s", label, indice)
   c1 <- g |>
@@ -2356,8 +2032,7 @@ harmoniser_mcd12q2 <- function() {
         SOS = doy_epoch(Greenup, "1970-01-01"),
         EOS = doy_epoch(Dormancy, "1970-01-01"),
         LOS = Dormancy - Greenup,
-        POS = if ("Peak" %in% names(d)) doy_epoch(Peak, "1970-01-01")
-        else NA_real_)
+        POS = if ("Peak" %in% names(d)) doy_epoch(Peak, "1970-01-01") else NA_real_)
   }))
 }
 mcd_h <- harmoniser_mcd12q2()
@@ -2366,13 +2041,10 @@ mcd_h <- harmoniser_mcd12q2()
 mcd_h$VI_POS <- NA_real_
 sg_vi <- dplyr::bind_rows(lapply(unique(mcd_h$site_id), function(sid) {
   f <- file.path(DIR_SORTIE, sprintf("saisons_geom_MCD43A4_EVI2_%s.csv", sid))
-  if (!file.exists(f))
-    return(NULL)
+  if (!file.exists(f)) return(NULL)
   d <- readr::read_csv(f, show_col_types = FALSE)
-  if (is.null(d) || !all(c("annee", "VI_pic_MCD12Q2") %in% names(d)))
-    return(NULL)
-  vi2 <- if ("VI_pic_MCD12Q2_c2" %in% names(d)) as.numeric(d$VI_pic_MCD12Q2_c2)
-  else NA_real_
+  if (is.null(d) || !all(c("annee", "VI_pic_MCD12Q2") %in% names(d))) return(NULL)
+  vi2 <- if ("VI_pic_MCD12Q2_c2" %in% names(d)) as.numeric(d$VI_pic_MCD12Q2_c2) else NA_real_
   dplyr::transmute(d, site_id = sid, year = as.integer(annee), vi_pic = as.numeric(VI_pic_MCD12Q2), vi_pic_c2 = vi2)
 }))
 if (!is.null(sg_vi) && nrow(sg_vi) > 0L) {
@@ -2385,8 +2057,7 @@ readr::write_csv(mcd_h, file.path(DIR_OUT_STATS, "harmonise_turnkey_MCD12Q2.csv"
 # 6.3 VNP22Q2 (VIIRS ; dates = jours depuis 1970-01-01)
 lire_vnp22q2 <- function(sid) {
   f <- file.path(DIR_IN_VNP22Q2, sprintf("VNP22Q2_%s_annual_2013_2024.csv", sid))
-  if (!file.exists(f))
-    return(NULL)
+  if (!file.exists(f)) return(NULL)
   readr::read_csv(f, show_col_types = FALSE)
 }
 turnkey_vnp22q2 <- setNames(lapply(SITES_ID, lire_vnp22q2), SITES_ID)
@@ -2394,11 +2065,9 @@ turnkey_vnp22q2 <- setNames(lapply(SITES_ID, lire_vnp22q2), SITES_ID)
 harmoniser_vnp22q2 <- function() {
   dplyr::bind_rows(lapply(SITES_ID, function(sid) {
     d <- turnkey_vnp22q2[[sid]]
-    if (is.null(d))
-      return(NULL)
+    if (is.null(d)) return(NULL)
     cols_ok <- c("year", "cycle", "Onset_Greenness_Increase", "Onset_Greenness_Minimum") # à adapter aux noms réels du CSV
-    if (!all(cols_ok %in% names(d)))
-      return(NULL)
+    if (!all(cols_ok %in% names(d))) return(NULL)
     d |>
       dplyr::filter(!is.na(Onset_Greenness_Increase), !is.na(Onset_Greenness_Minimum)) |>
       dplyr::transmute(
@@ -2413,8 +2082,7 @@ harmoniser_vnp22q2 <- function() {
         SOS = doy_epoch(Onset_Greenness_Increase, "1970-01-01"),
         EOS = doy_epoch(Onset_Greenness_Minimum, "1970-01-01"),
         LOS = Onset_Greenness_Minimum - Onset_Greenness_Increase,
-        POS = if ("Onset_Greenness_Maximum" %in% names(d)) doy_epoch(Onset_Greenness_Maximum, "1970-01-01")
-        else NA_real_)
+        POS = if ("Onset_Greenness_Maximum" %in% names(d)) doy_epoch(Onset_Greenness_Maximum, "1970-01-01") else NA_real_)
   }))
 }
 vnp_h <- harmoniser_vnp22q2()
@@ -2424,11 +2092,9 @@ if (!is.null(vnp_h) && nrow(vnp_h) > 0L) {
   vnp_h$VI_POS <- NA_real_
   sg_vi_v <- dplyr::bind_rows(lapply(unique(vnp_h$site_id), function(sid) {
     f <- file.path(DIR_SORTIE, sprintf("saisons_geom_VNP43IA4_EVI2_%s.csv", sid))
-    if (!file.exists(f))
-      return(NULL)
+    if (!file.exists(f)) return(NULL)
     d <- readr::read_csv(f, show_col_types = FALSE)
-    if (is.null(d) || !all(c("annee", "VI_pic_VNP22Q2") %in% names(d)))
-      return(NULL)
+    if (is.null(d) || !all(c("annee", "VI_pic_VNP22Q2") %in% names(d))) return(NULL)
     vi2 <- if ("VI_pic_VNP22Q2_c2" %in% names(d)) as.numeric(d$VI_pic_VNP22Q2_c2) else NA_real_
     dplyr::transmute(d, site_id = sid, year = as.integer(annee), vi_pic = as.numeric(VI_pic_VNP22Q2), vi_pic_c2 = vi2)
   }))
@@ -2460,7 +2126,8 @@ for (g in GEOM_CAPTEURS) {
     appariement <- dplyr::inner_join(
       geom_h |> dplyr::select(year, site_id, cycle, SOS, POS, EOS, LOS, VI_POS),
       tk_h |> dplyr::select(year, site_id, cycle, SOS, POS, EOS, LOS, VI_POS),
-      by = c("year", "site_id", "cycle"), suffix = c("_geom", "_tk")
+      by = c("year", "site_id", "cycle"),
+      suffix = c("_geom", "_tk")
     ) |>
       dplyr::mutate(
         dSOS = SOS_geom - SOS_tk,
@@ -2489,8 +2156,7 @@ for (g in GEOM_CAPTEURS) {
     }
 
     # 3.4 figures comparatives par capteur et site
-    if (requireNamespace("ggrepel", quietly = TRUE) &&
-        requireNamespace("Kendall", quietly = TRUE)) {
+    if (requireNamespace("ggrepel", quietly = TRUE) && requireNamespace("Kendall", quietly = TRUE)) {
       dir_fig_cap <- file.path(DIR_OUT_FIG, g$label, site)
       dir.create(dir_fig_cap, recursive = TRUE, showWarnings = FALSE)
       rec_fig <- apparier_cycle(geom_h, site, 1L) |> dplyr::select(year, SOS, POS, EOS, LOS, VI_POS)
@@ -2500,17 +2166,7 @@ for (g in GEOM_CAPTEURS) {
       lab_rec <- sprintf("%s %s (Produit recalculé)", g$label, g$indice)
       lab_tk <- sprintf("%s (produit prêt à l'emploi)", g$turnkey)
       for (met in mets_cap) {
-        figure_serie_comparee(
-          rec_fig,
-          tk_fig,
-          met,
-          lab_rec,
-          lab_tk,
-          g$turnkey,
-          dir_fig_cap,
-          sid = site,
-          rec2 = rec_fig2,
-          tk2 = tk_fig2)
+        figure_serie_comparee(rec_fig, tk_fig, met, lab_rec, lab_tk, g$turnkey, dir_fig_cap, sid = site, rec2 = rec_fig2, tk2 = tk_fig2)
       }
       for (met in intersect(c("SOS", "POS", "VI_POS"), mets_cap)) { # cycle 2 (automne) : SOS2, POS2, VI au pic c2 vs MCD12Q2 c2
         figure_serie_comparee(rec_fig2, tk_fig2, met, lab_rec, lab_tk, g$turnkey, dir_fig_cap, sid = site, cycle = 2L)
@@ -2529,9 +2185,7 @@ if (length(acc_cmp)) {
   readr::write_csv(cp, file.path(DIR_OUT_STATS, "comparaison_geom_TOUS.csv"), na = "")
 }
 
-# Comparaisons supplémentaires sur les annees VIIRS, à partir des CSV harmonisés :
-  # MCD12Q2 vs VNP22Q2 (produit vs produit) et MCD43A4 vs VNP43IA4 (detection vs detection).
-  # La paire VNP43IA4 vs VNP22Q2 est deja faite par la boucle principale.
+# Comparaisons sur les années VIIRS : MCD12Q2 contre VNP22Q2 et MCD43A4 contre VNP43IA4 (VNP43IA4 contre VNP22Q2 est fait plus haut)
 if (isTRUE(ACTIVER_VNP43IA4) && length(acc_harm)) {
   ANNEES_VIIRS <- intersect(ANNEES_VNP43IA4, ANNEES_VNP22Q2)
   Hg <- dplyr::bind_rows(acc_harm)
@@ -2541,28 +2195,24 @@ if (isTRUE(ACTIVER_VNP43IA4) && length(acc_harm)) {
   tk_vnp <- reclasser_saison(vnp_h)
 
   comparer_paire <- function(A, B, labA, labB, tag) {
-    if (is.null(A) || is.null(B) || !nrow(A) || !nrow(B))
-      return(NULL)
+    if (is.null(A) || is.null(B) || !nrow(A) || !nrow(B)) return(NULL)
     dplyr::bind_rows(lapply(SITES_ID, function(site)
       dplyr::bind_rows(lapply(c(1L, 2L), function(cy) {
         a <- apparier_cycle(A, site, cy)
         b <- apparier_cycle(B, site, cy)
         st <- stats_comparaison(a, b, labA, labB, site, annees_chevauchement = ANNEES_VIIRS)
-        if (nrow(st) == 0)
-          return(NULL)
+        if (nrow(st) == 0) return(NULL)
         dplyr::mutate(st, cycle = cy, paire = tag, .after = "site_id")
       }))))
   }
   cmp_extra <- dplyr::bind_rows(
     comparer_paire(tk_mcd, tk_vnp, "turnkey-MCD12Q2", "turnkey-VNP22Q2", "MCD12Q2_vs_VNP22Q2"),
     comparer_paire(geom_mcd, geom_vnp, "geom-MCD43A4", "geom-VNP43IA4", "MCD43A4_vs_VNP43IA4"))
-  if (!is.null(cmp_extra) && nrow(cmp_extra))
-    readr::write_csv(cmp_extra, file.path(DIR_OUT_STATS, "comparaison_VIIRS_supplementaire.csv"), na = "")
+  if (!is.null(cmp_extra) && nrow(cmp_extra)) readr::write_csv(cmp_extra, file.path(DIR_OUT_STATS, "comparaison_VIIRS_supplementaire.csv"), na = "")
 
   if (requireNamespace("ggrepel", quietly = TRUE)) {
     figurer_paire <- function(A, B, labA, labB, nomtk, sous_dossier) {
-      if (is.null(A) || is.null(B))
-        return(invisible())
+      if (is.null(A) || is.null(B)) return(invisible())
       A <- A[A$year %in% ANNEES_VIIRS, ]
       B <- B[B$year %in% ANNEES_VIIRS, ]
       for (site in SITES_ID) {
@@ -2572,8 +2222,7 @@ if (isTRUE(ACTIVER_VNP43IA4) && length(acc_harm)) {
         b1 <- apparier_cycle(B, site, 1L)
         a2 <- apparier_cycle(A, site, 2L)
         b2 <- apparier_cycle(B, site, 2L)
-        for (met in METRICS_COMPARE)
-          figure_serie_comparee(a1, b1, met, labA, labB, nomtk, dir_p, sid = site, rec2 = a2, tk2 = b2)
+        for (met in METRICS_COMPARE) figure_serie_comparee(a1, b1, met, labA, labB, nomtk, dir_p, sid = site, rec2 = a2, tk2 = b2)
       }
     }
     figurer_paire(tk_mcd, tk_vnp, "MCD12Q2", "VNP22Q2", "VNP22Q2", "cmp_MCD12Q2_vs_VNP22Q2")
@@ -2593,17 +2242,15 @@ if (isTRUE(RUN_RASTERS) && requireNamespace("terra", quietly = TRUE)) {
         dplyr::filter(capteur == cap, site_id == sid) |>
         dplyr::arrange(year)
       if (nrow(inv) > 0L) {
-        paths <- inv$path; annees_r <- inv$year
+        paths <- inv$path
+        annees_r <- inv$year
           r_template <- terra::rast(paths[1])
           ncell_t <- terra::ncell(r_template)
           npt_pix <- sum(startsWith(names(r_template), paste0(vi, "_p")))
           if (npt_pix < 5L) npt_pix <- g$npt
           poly_path <- trouver_polygone_site(sid)
-          poly_site <- if (!is.null(poly_path) && requireNamespace("sf", quietly = TRUE))
-            sf::st_read(poly_path, quiet = TRUE)
-          else NULL
-          cells_site <- if (!is.null(poly_path)) intersecter_pixels_polygone(r_template, poly_path)
-          else integer()
+          poly_site <- if (!is.null(poly_path) && requireNamespace("sf", quietly = TRUE)) sf::st_read(poly_path, quiet = TRUE) else NULL
+          cells_site <- if (!is.null(poly_path)) intersecter_pixels_polygone(r_template, poly_path) else integer()
           if (length(cells_site) == 0L) {
             cells_site <- seq_len(ncell_t)
           }
@@ -2665,24 +2312,18 @@ if (isTRUE(RUN_RASTERS) && requireNamespace("terra", quietly = TRUE)) {
             poly_sites[[sid]] <- poly_site
 
             # Cartes de différence : MCD43A4/MCD12Q2 par pixel
-            if (requireNamespace("terra", quietly = TRUE) &&
-                dir.exists(DIR_IN_MCD12Q2_RASTERS)) {
+            if (requireNamespace("terra", quietly = TRUE) && dir.exists(DIR_IN_MCD12Q2_RASTERS)) {
               r_geom_med <- r_med
               map_diff <- list(SOS1 = "Greenup_1", POS1 = "Peak_1", EOS1 = "Dormancy_1")
               r_mcd <- lire_mcd12q2_raster_doy(sid, map_diff, r_geom_med)
-              if (!is.null(r_mcd) &&
-                  requireNamespace("ggplot2", quietly = TRUE) &&
-                  requireNamespace("tidyterra", quietly = TRUE)) {
+              if (!is.null(r_mcd) && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("tidyterra", quietly = TRUE)) {
                 for (b in names(map_diff)) {
                   if (!b %in% names(r_mcd) || !b %in% names(r_geom_med)) next
                   r_d <- r_geom_med[[b]] - r_mcd[[b]]
                   names(r_d) <- b
                   f_dt <- file.path(DIR_OUT_RASTERS, sprintf("diff_prodrecalc_MCD12Q2_%s_%s_%s_%s_mediane.tif", sid, cap, vi, b))
                   terra::writeRaster(r_d, f_dt, overwrite = TRUE)
-                  gg <- carte_diff(
-                    r_d,
-                    titre = sprintf("%s | %s | %s | %s : produit recalculé - MCD12Q2 (médiane, en DOY)", sid, cap, vi, b),
-                    poly = poly_site)
+                  gg <- carte_diff(r_d, titre = sprintf("%s | %s | %s | %s : produit recalculé - MCD12Q2 (médiane, en DOY)", sid, cap, vi, b), poly = poly_site)
                   if (!is.null(gg)) {
                     f_dp <- file.path(DIR_OUT_RASTERS_PNG, sprintf("diff_geom_MCD12Q2_%s_%s_%s_%s_mediane.png", sid, cap, vi, b))
                     ggplot2::ggsave(f_dp, gg, width = 6, height = 5, dpi = 150)
@@ -2694,19 +2335,17 @@ if (isTRUE(RUN_RASTERS) && requireNamespace("terra", quietly = TRUE)) {
         }
       }
     }
-    if (length(r_med_sites) &&
-        requireNamespace("ggplot2", quietly = TRUE) &&
-        requireNamespace("tidyterra", quietly = TRUE)) {
+    if (length(r_med_sites) && requireNamespace("ggplot2", quietly = TRUE) && requireNamespace("tidyterra", quietly = TRUE)) {
       lim_bande <- setNames(lapply(bandes, function(b) {
         v <- unlist(lapply(r_med_sites, function(rm) if (b %in% names(rm)) terra::values(rm[[b]]) else NULL))
         v <- v[is.finite(v)]
-        if (length(v)) range(v)
-        else NULL
+        if (length(v)) range(v) else NULL
       }), bandes)
       for (s in names(r_med_sites)) for (b in bandes) {
         gg <- carte_pheno(
-          r_med_sites[[s]], b,
-          titre = sprintf("%s | %s | %s | %s médiane inter-annuelle (produit recalculé)", s, cap, vi, b),
+          r_med_sites[[s]],
+          b,
+          titre = sprintf("%s, %s, %s : %s, médiane interannuelle (produit recalculé)", s, cap, vi, b),
           nom_legende = leg[[b]],
           limites = lim_bande[[b]],
           poly = poly_sites[[s]])
@@ -2719,8 +2358,7 @@ if (isTRUE(RUN_RASTERS) && requireNamespace("terra", quietly = TRUE)) {
   }
 }
 
-# Tendances interannuelles des phénométriques (export CSV)
-  # Theil-Sen + Mann-Kendall par site et par phénométrique (fonctions theil_sen / mk_stats).
+# Tendances des phénométriques par site (Theil-Sen et Mann-Kendall), en CSV
 {
   map_ph <- c(
     SOS1 = "SOS1",
@@ -2741,9 +2379,7 @@ if (isTRUE(RUN_RASTERS) && requireNamespace("terra", quietly = TRUE)) {
   for (f in fichiers) {
     sid <- sub("^saisons_geom_MCD43A4_EVI2_(.*)\\.csv$", "\\1", basename(f))
     d <- readr::read_csv(f, show_col_types = FALSE)
-    pic2 <- if ("pic2" %in% names(d))
-      toupper(as.character(d$pic2)) %in% c("TRUE", "VRAI", "1")
-    else rep(FALSE, nrow(d))
+    pic2 <- if ("pic2" %in% names(d)) toupper(as.character(d$pic2)) %in% c("TRUE", "VRAI", "1") else rep(FALSE, nrow(d))
     x <- suppressWarnings(as.numeric(d$annee))
     for (nm in names(map_ph)) {
       src <- map_ph[[nm]]
@@ -2754,11 +2390,14 @@ if (isTRUE(RUN_RASTERS) && requireNamespace("terra", quietly = TRUE)) {
       mk <- mk_stats(x, y)
       pp <- mk$p
       lignes[[length(lignes) + 1L]] <- data.frame(
-        site = sid, phenometrique = nm,
+        site = sid,
+        phenometrique = nm,
         n = sum(is.finite(x) & is.finite(y)),
         moyenne = mean(y, na.rm = TRUE),
-        pente_an = ts$slope, pente_decennie = ts$slope * 10,
-        tau = mk$tau, p = pp,
+        pente_an = ts$slope,
+        pente_decennie = ts$slope * 10,
+        tau = mk$tau,
+        p = pp,
         signif = ifelse(is.na(pp), "NA", ifelse(pp < 0.001, "***", ifelse(pp < 0.01, "**", ifelse(pp < 0.05, "*", "NS")))),
         stringsAsFactors = FALSE)
     }
