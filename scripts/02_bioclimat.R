@@ -934,9 +934,9 @@ for (SITE_G in SITES_ID) {
   )
 
   # Tendance d'un site en une phrase courte, par décennie, virgule décimale
-  A_SITES <- c(LAFAGE = "à la Fage", MERLE = "au Merle")
-  phrase_tendance <- function(sid, tr, v) {
-    lieu <- if (sid %in% names(A_SITES)) A_SITES[[sid]] else paste("à", sid)
+  A_SITES <- c(LAFAGE = "à La Fage", MERLE = "au Merle")
+  lieu_site <- function(sid) if (sid %in% names(A_SITES)) A_SITES[[sid]] else paste("à", sid)
+  phrase_tendance <- function(lieu, tr, v) {
     if (!is.finite(tr$slope)) return(sprintf("tendance non calculable %s", lieu))
     pente <- format(round(10 * tr$slope, v$chiffres), nsmall = v$chiffres, decimal.mark = ",")
     if (tr$slope > 0) pente <- paste0("+", pente)
@@ -954,6 +954,7 @@ for (SITE_G in SITES_ID) {
     segs <- list()
     anns <- character(0)
     phrases <- character(0)
+    phrases_seules <- character(0)
     cols_map <- character(0)
     labs_map <- character(0)
     for (sid in names(daily_2s)) {
@@ -966,7 +967,8 @@ for (SITE_G in SITES_ID) {
       tr <- seasonal_trend(a)
       if (!is.null(tr$seg)) segs[[sid]] <- dplyr::mutate(tr$seg, site = sid)
       anns <- c(anns, ann_txt(lab_site_2s(sid), tr, v$unit))
-      phrases <- c(phrases, phrase_tendance(sid, tr, v))
+      phrases <- c(phrases, phrase_tendance(lieu_site(sid), tr, v))
+      phrases_seules <- c(phrases_seules, phrase_tendance("sur les deux sites", tr, v))
       anns[length(anns)] <- detail_test(lab_site_2s(sid), tr, v$unit)
     }
     if (length(long) == 0) {
@@ -975,6 +977,9 @@ for (SITE_G in SITES_ID) {
     }
     df <- dplyr::bind_rows(long)
     sdf <- if (length(segs)) dplyr::bind_rows(segs) else NULL
+    # Même tendance sur les deux sites : une seule phrase dans le titre
+    tendance_titre <- if (length(phrases) == 2 && length(unique(phrases_seules)) == 1) phrases_seules[1] else paste(phrases, collapse = ", ")
+    annees <- seq(min(floor(df$dec)), max(floor(df$dec)), by = 5)
 
     # Nom du site au bout de chaque courbe plutôt qu'une légende, tendances dans le titre
     fin <- df |> dplyr::group_by(site) |> dplyr::slice_max(dec, n = 1, with_ties = FALSE) |> dplyr::ungroup()
@@ -983,9 +988,9 @@ for (SITE_G in SITES_ID) {
       ggplot2::geom_point(size = 1.3) +
       ggplot2::geom_text(data = fin, ggplot2::aes(label = labs_map[site]), hjust = -0.15, size = 3.6, family = FONT, fontface = "bold") +
       ggplot2::scale_color_manual(values = cols_map, guide = "none") +
-      ggplot2::scale_x_continuous(breaks = brks_x, expand = ggplot2::expansion(mult = c(0.02, 0.12))) +
+      ggplot2::scale_x_continuous(breaks = annees, expand = ggplot2::expansion(mult = c(0.02, 0.12))) +
       ggplot2::labs(
-        title = sprintf("%s : %s", v$titre, paste(phrases, collapse = ", ")),
+        title = sprintf("%s : %s", v$titre, tendance_titre),
         subtitle = sprintf("SAFRAN, %d-%d ; pointillés : pente de Theil-Sen, significativité testée par Mann-Kendall (p < 0,05)", min(floor(df$dec)), max(floor(df$dec))),
         x = NULL,
         y = v$ylab,

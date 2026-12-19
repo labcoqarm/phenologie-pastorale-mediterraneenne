@@ -590,7 +590,7 @@ figure_saisons_geom <- function(
   loc_lab <- if (!is.na(alt_site[site])) sprintf("%s (%d m)", site_lab, as.integer(alt_site[site])) else site_lab
 
   sx <- ggplot2::scale_x_date(limits = xl, date_breaks = "1 month", labels = mois_fr)
-  sy <- ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.06, 0.18)))
+  sy <- ggplot2::scale_y_continuous(labels = function(b) format(b, decimal.mark = ",", trim = TRUE), expand = ggplot2::expansion(mult = c(0.06, 0.18)))
   # Thème commun aux six panneaux ; show_x n'affiche les mois que sur le panneau du bas
   th <- function(show_x = FALSE) theme_pheno(10) +
     ggplot2::theme(
@@ -836,7 +836,7 @@ figure_etapes_geom <- function(
     limits = S$xl,
     date_breaks = "1 month",
     labels = mois_fr),
-    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.06, 0.16))))
+    ggplot2::scale_y_continuous(labels = function(b) format(b, decimal.mark = ",", trim = TRUE), expand = ggplot2::expansion(mult = c(0.06, 0.16))))
   dir_fig <- file.path(DIR_SORTIE, "figures", "etapes")
   dir.create(dir_fig, showWarnings = FALSE, recursive = TRUE)
   # Assemble les panneaux d'une étape, ajoute titre + formule, écrit PNG/PDF
@@ -1165,7 +1165,7 @@ figure_etapes_geom <- function(
       text = ggplot2::element_text(family = FONT),
       plot.title = ggplot2::element_text(face = "bold", size = 10, family = FONT),
       plot.margin = ggplot2::margin(2, 8, 2, 8))
-  saver((p6 / p6txt) + patchwork::plot_layout(heights = c(2, 1)), 6L, "\u00c9tape 6 : r\u00e9capitulatif des m\u00e9triques annuelles", "production annuelle = aire de printemps + aire d'automne ; indice cumul\u00e9 = PB1 + PB2", h = 6)
+  saver((p6 / p6txt) + patchwork::plot_layout(heights = c(2, 1)), 6L, "Dates et intensit\u00e9 des deux cycles de v\u00e9g\u00e9tation", "Production annuelle = aire de printemps + aire d'automne ; indice cumul\u00e9 = PB1 + PB2", h = 6)
 
   invisible(dir_fig)
 }

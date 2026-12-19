@@ -916,6 +916,9 @@ if (length(resultats) >= 2L) {
     LAB_SITE <- c(LAFAGE = "La Fage", MERLE = "Le Merle")
     # Titres qui donnent le résultat, pour les figures reprises dans le README (clé : phénométrique|variable climatique)
     TITRES_RESULTAT <- c("SOS1|T_M3_mean" = "Le printemps démarre plus tôt quand mars est plus chaud") # à adapter : libellés (doublon de LIB_SITE l. 204)
+    # Libellés d'axe avec unité, pour les figures reprises dans le README
+    AXES_RESULTAT <- c(SOS1 = "SOS1 (jour de l'année)", T_M3_mean = "Température moyenne de mars (°C)")
+    virgule <- function(b) format(b, decimal.mark = ",", trim = TRUE)
     pp_glob <- cor_pp(ensemble_z)
     # p ajustées BH par site (phénologie et climat, phénologie entre elles), en étoiles dans le sous-titre
     PSITE <- lapply(resultats, function(R) {
@@ -978,6 +981,8 @@ if (length(resultats) >= 2L) {
         sites_sig <- names(st_site)[!is.na(st_site) & nzchar(st_site)] # sites a corrélation significative
         d_sig <- d[d$site %in% sites_sig, , drop = FALSE]
         couche_site <- if (nrow(d_sig)) ggplot2::geom_smooth(data = d_sig, ggplot2::aes(group = site), method = "lm", se = FALSE, formula = y ~ x, linewidth = 0.7) else NULL
+        lig_droites <- if (nzchar(eg)) "Droite grise : pente commune aux deux sites (régression avec effet site). Droite de couleur : site dont la corrélation est significative." else ""
+        if (nzchar(lig_droites)) cap <- paste(cap, lig_droites, sep = "\n")
         couche_commune <- if (nzchar(eg) && !is.null(fit_c) && !is.na(coef(fit_c)["x"])) ggplot2::geom_abline(intercept = mean(d$y) - coef(fit_c)[["x"]] * mean(d$x), slope = coef(fit_c)[["x"]], color = "grey15", linewidth = 1.1, alpha = 0.55) else NULL
         g <- ggplot2::ggplot(d, ggplot2::aes(x, y, color = site)) +
           ggplot2::geom_point(size = 1.8, alpha = 0.7) +
@@ -985,10 +990,12 @@ if (length(resultats) >= 2L) {
           couche_site +
           ggplot2::scale_color_manual(values = COL_SITE, labels = LAB_SITE) +
           ggplot2::coord_cartesian(xlim = lims_x, ylim = lims_y) +
+          ggplot2::scale_x_continuous(labels = virgule) +
+          ggplot2::scale_y_continuous(labels = virgule) +
           ggplot2::labs(title = paste(strwrap(sub("selon ([[:upper:]])", "selon \\L\\1", titre_fig, perl = TRUE), width = 80), collapse = "\n"),
             subtitle = sub_txt,
-            x = xlab,
-            y = ylab,
+            x = if (xcol %in% names(AXES_RESULTAT)) AXES_RESULTAT[[xcol]] else xlab,
+            y = if (ycol %in% names(AXES_RESULTAT)) AXES_RESULTAT[[ycol]] else ylab,
             color = NULL,
             caption = cap) +
           theme_pheno(11, FONT_FIG) +
